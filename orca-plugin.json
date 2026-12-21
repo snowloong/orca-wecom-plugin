@@ -1,0 +1,48 @@
+{
+  "manifestVersion": 2,
+  "id": "wecom-bridge",
+  "name": "WeCom Bridge",
+  "version": "0.7.0",
+  "description": "Holds the WeCom long connection and hands each message to an Orca bot. Conversations stay in the bot chat.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "wecom-bridge",
+        "title": "WeCom Bridge",
+        "icon": "bot",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "wecom",
+        "text": "企微未连接",
+        "icon": "bot",
+        "tone": "danger",
+        "tooltip": "企业微信长连接状态"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "workspace:read"
+    }
+  ],
+  "icon": "icon.png"
+}

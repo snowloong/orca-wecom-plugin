@@ -1,0 +1,72 @@
+// Panel <-> worker contract
+export {}
+
+export type WecomStatus = {
+  connected: boolean
+  botId: string
+  lastError: string
+  since: number
+  handled: number
+  /** 派发目标 bot 名 */
+  bot: string
+  /** 派发终端 handle（orchestration send 的发送者身份） */
+  dispatcher: string
+  workspaceId: string
+  /** 媒体获取失败次数（图片/文件/视频） */
+  mediaFailures: number
+  /** 派发失败次数 */
+  dispatchFailures: number
+  /** 待重试失败队列长度 */
+  failedCount: number
+  /** 最近失败时间 / 消息 id / 媒体错误 */
+  lastFailureAt: number
+  lastFailureMsgId: string
+  lastMediaError: string
+}
+
+export type WecomFailedEntry = {
+  id: string
+  msgId: string
+  at: number
+  chatId: string
+  userId: string
+  where: string
+  who: string
+  bot: string
+  error: string
+  mediaErrors: string[]
+  dispatched: boolean
+}
+
+export type WecomDispatched = {
+  id: string
+  at: number
+  where: string
+  who: string
+  summary: string
+  ok: boolean
+  note: string
+}
+
+declare module 'orca' {
+  interface PluginRequests {
+    /** Connection state, dispatch target, dispatcher terminal */
+    'wecom.status': { output: WecomStatus }
+    /** Recent handoffs to the bot */
+    'wecom.dispatched': { output: { dispatched: WecomDispatched[] } }
+    /** Clear the visible message log (does not affect the bot) */
+    'wecom.clear': { output: { ok: boolean } }
+    /** Reconnect the long connection and re-resolve the dispatcher terminal */
+    'wecom.reconnect': { output: { ok: boolean } }
+    /** Failed message queue (persisted for replay) */
+    'wecom.failed': { output: { failed: WecomFailedEntry[] } }
+    /** Retry failed queue: re-fetch media and re-dispatch handoff */
+    'wecom.retryFailed': { output: { ok: boolean; total: number; succeeded: number; failed: number; remaining: number } }
+    /** Redacted diagnostics snapshot for support */
+    'wecom.diagnostics': { output: Record<string, unknown> }
+  }
+  interface PluginPanelEvents {
+    /** Pushed whenever connection state or the dispatch log changes */
+    'wecom.changed': { status: WecomStatus; dispatched: WecomDispatched[] }
+  }
+}
