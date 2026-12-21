@@ -113,7 +113,7 @@ const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_INBOUND_FILE_BYTES = 200 * 1024 * 1024
 const INBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000
-export const PLUGIN_VERSION = '0.9.0'
+export const PLUGIN_VERSION = '0.9.1'
 
 const CHILD_PATH = [
   `${HOME}/.nvm/versions/node/v22.21.1/bin`,
@@ -814,6 +814,16 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
+/** orcaPluginDir 可以写绝对路径、相对 HOME 的路径，或插件 key（如 snowloong.wecom-bridge） */
+export function resolveReplyTarget(value: string, home = HOME): string {
+  const raw = String(value ?? '').trim()
+  if (!raw) return join(home, 'Documents', 'orca-wecom')
+  if (raw.startsWith('/')) return raw
+  if (raw.startsWith('~/')) return join(home, raw.slice(2))
+  if (raw.includes('/') || raw.startsWith('.')) return join(home, raw)
+  return raw
+}
+
 function hexOf(value: string): string {
   return Buffer.from(value, 'utf8').toString('hex')
 }
@@ -1231,7 +1241,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     if (bot) cfg.bot = bot
     // config 里的格式是 id:<workspace-id>::<path>；host 的 workspaceId 正是 <workspace-id>::<path>
     if (worktree) cfg.workspaceId = worktree.split('id:').join('')
-    if (pluginDir) cfg.pluginDir = pluginDir.startsWith('/') ? pluginDir : join(HOME, pluginDir)
+    if (pluginDir) cfg.pluginDir = resolveReplyTarget(pluginDir)
     const rawRoutes =
       typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { orcaRoutes?: unknown }).orcaRoutes)
         ? (parsed as { orcaRoutes?: unknown[] }).orcaRoutes ?? []

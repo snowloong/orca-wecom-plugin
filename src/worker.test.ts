@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { parseParts, parseShellExport, pickRouteBot, sanitizeFileName, sniffExt } from './worker'
+import { parseParts, parseShellExport, pickRouteBot, resolveReplyTarget, sanitizeFileName, sniffExt } from './worker'
 
 test('parses mixed text/image/file in wire order', () => {
   const parts = parseParts({
@@ -62,4 +62,13 @@ test('parses shell exports, ignoring comments and stripping quotes', () => {
   assert.equal(parseShellExport(zshenv, 'WECOM_BOT_SECRET'), 'sec ret')
   assert.equal(parseShellExport(zshenv, 'OTHER'), '1')
   assert.equal(parseShellExport(zshenv, 'MISSING'), '')
+})
+
+test('resolves reply target path or plugin key', () => {
+  assert.equal(resolveReplyTarget('/tmp/plugin', '/home/u'), '/tmp/plugin')
+  assert.equal(resolveReplyTarget('~/Documents/orca-wecom', '/home/u'), '/home/u/Documents/orca-wecom')
+  assert.equal(resolveReplyTarget('Documents/orca-wecom', '/home/u'), '/home/u/Documents/orca-wecom')
+  assert.equal(resolveReplyTarget('./plugin', '/home/u'), '/home/u/plugin')
+  assert.equal(resolveReplyTarget('snowloong.wecom-bridge', '/home/u'), 'snowloong.wecom-bridge')
+  assert.equal(resolveReplyTarget('  ', '/home/u'), '/home/u/Documents/orca-wecom')
 })
