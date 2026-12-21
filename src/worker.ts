@@ -7,7 +7,7 @@
 //   本 worker 不碰回复内容，不做自己的会话，不做消息面板（那些 Orca 原生就有）。
 import type { OrcaWorkerApi } from 'orca/worker'
 import { spawn } from 'node:child_process'
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -37,7 +37,7 @@ type WecomFrame = {
   }
 }
 
-type BotRoute = {
+export type BotRoute = {
   bot: string
   chatId?: string
   userId?: string
@@ -99,6 +99,9 @@ type AibotClient = {
 
 const HOME = homedir()
 const BRIDGE_DIR = join(HOME, '.wecom-bridge')
+const INBOX_DIR = join(BRIDGE_DIR, 'inbox')
+const REPLIES_DIR = join(BRIDGE_DIR, 'replies')
+const DEFAULT_PLUGIN_DIR = join(HOME, 'Documents', 'orca-wecom')
 const HANDLE_KEY = 'dispatcher.v1'
 const LOG_KEY = 'dispatched.v1'
 const FAILED_KEY = 'failed.v1'
@@ -109,6 +112,8 @@ const MAX_MESSAGES = 50
 const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_INBOUND_FILE_BYTES = 200 * 1024 * 1024
+const INBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000
+export const PLUGIN_VERSION = '0.9.0'
 
 const CHILD_PATH = [
   `${HOME}/.nvm/versions/node/v22.21.1/bin`,
@@ -126,7 +131,66 @@ const CHILD_PATH = [
 const cfg = {
   bot: 'Task-PRD-Wecom_bot',
   workspaceId: '',
+  pluginDir: DEFAULT_PLUGIN_DIR,
   routes: [] as BotRoute[],
+}
+
+/** 路由优先级：chatId 命中 → userId 命中 → 默认 bot（保持 v0.7 行为） */
+export function pickRouteBot(routes: BotRoute[], defaultBot: string, chatId: string, userId: string): string {
+  for (const route of routes) {
+    if (!route?.bot) continue
+    if (route.chatId && route.chatId === chatId) return route.bot
+    if (route.userId && route.userId === userId) return route.bot
+  }
+  return defaultBot
+}
+
+function resolveBot(_isGroup: boolean, chatId: string, userId: string): string {
+  return pickRouteBot(cfg.routes, cfg.bot, chatId, userId)
+}
+
+function clampLog(value: unknown, max = 220): string {
+  const text =
+    typeof value === 'string'
+      ? value
+      : value instanceof Error
+        ? value.message
+        : (() => {
+            try {
+              return JSON.stringify(value) ?? String(value)
+            } catch {
+              return String(value)
+            }
+          })()
+  return String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+}
+
+/**
+ * SDK 自带 DefaultLogger 会在 debug 级别打印收到的完整 frame（含消息正文、媒体 url / aeskey）。
+ * 这里只转发高信息量的生命周期与错误摘要，不打印 payload。
+ */
+function createSdkLogger(orca: OrcaWorkerApi): {
+  debug(message: string, ...args: unknown[]): void
+  info(message: string, ...args: unknown[]): void
+  warn(message: string, ...args: unknown[]): void
+  error(message: string, ...args: unknown[]): void
+} {
+  const write = (level: 'info' | 'warn' | 'error', message: string, args: unknown[]): void => {
+    const text = clampLog(message)
+    if (!text) return
+    if (level === 'info' && !/^(Connecting|WebSocket|Auth|Authentication|Disconnect|Reconnect|Connection lost)/i.test(text)) return
+    const detail = args
+      .filter((arg) => arg instanceof Error)
+      .map((arg) => clampLog(arg, 180))
+      .join(' ')
+    orca.log(`[wecom-sdk:${level}] ${text}${detail ? ` · ${detail}` : ''}`)
+  }
+  return {
+    debug: () => {},
+    info: (message, ...args) => write('info', message, args),
+    warn: (message, ...args) => write('warn', message, args),
+    error: (message, ...args) => write('error', message, args),
+  }
 }
 
 /** 按企微 SDK 下载并解密媒体到 ~/.wecom-bridge/inbox/<msgId>/ */
@@ -135,10 +199,10 @@ async function downloadToInbox(
   url: string | undefined,
   aesKey: string | undefined,
   fallbackName: string
-): Promise<string> {
-  if (!url) return ''
+): Promise<{ path: string; error: string }> {
+  if (!url) return { path: '', error: 'missing url' }
   try {
-    if (!client?.downloadFile) return ''
+    if (!client?.downloadFile) return { path: '', error: 'client not ready' }
     const { buffer, filename } = await client.downloadFile(url, aesKey)
     const bytes = Buffer.from(buffer)
     if (!bytes.length) throw new Error('empty media buffer')
@@ -148,15 +212,36 @@ async function downloadToInbox(
       const ext = sniffExt(bytes)
       if (ext) safeName += ext
     }
-    const dir = join(HOME, '.wecom-bridge/inbox', msgId.replace(/[^a-zA-Z0-9_-]/g, '_'))
+    const dir = join(INBOX_DIR, msgId.replace(/[^a-zA-Z0-9_-]/g, '_'))
     await mkdir(dir, { recursive: true, mode: 0o700 })
     const full = join(dir, safeName)
     await writeFile(full, bytes, { mode: 0o600 })
-    return full
+    return { path: full, error: '' }
   } catch (e) {
-    orcaRef?.log(`下载媒体失败: ${e instanceof Error ? e.message : String(e)}`)
-    return ''
+    const message = (e instanceof Error ? e.message : String(e)).slice(0, 160) || 'download failed'
+    orcaRef?.log(`下载媒体失败: ${message}`)
+    return { path: '', error: message }
   }
+}
+
+async function pruneDir(dir: string, ttlMs: number): Promise<number> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
+  const now = Date.now()
+  let removed = 0
+  for (const entry of entries) {
+    const full = join(dir, entry.name)
+    const info = await stat(full).catch(() => null)
+    if (!info || now - info.mtimeMs < ttlMs) continue
+    await rm(full, { recursive: true, force: true }).catch(() => {})
+    removed += 1
+  }
+  return removed
+}
+
+async function pruneOldArtifacts(): Promise<void> {
+  await mkdir(REPLIES_DIR, { recursive: true, mode: 0o700 }).catch(() => {})
+  const [inbox, replies] = await Promise.all([pruneDir(INBOX_DIR, INBOX_TTL_MS), pruneDir(REPLIES_DIR, INBOX_TTL_MS)])
+  if (inbox || replies) orcaRef?.log(`清理过期附件: inbox=${inbox}, replies=${replies}`)
 }
 
 const status = {
@@ -182,21 +267,42 @@ let seenPersistTimer: ReturnType<typeof setTimeout> | undefined
 let lastHealthPostAt = 0
 let failedSpillFile = ''
 let retryingFailed = false
+let reconnecting = false
 
 const writeChains = new Map<string, Promise<void>>()
 function enqueueWrite(key: string, task: () => Promise<void>): Promise<void> {
   const prev = writeChains.get(key) ?? Promise.resolve()
   const next = prev.catch(() => {}).then(task)
   writeChains.set(key, next)
-  void next.finally(() => {
+  const cleanup = (): void => {
     if (writeChains.get(key) === next) writeChains.delete(key)
-  })
+  }
+  next.then(cleanup, cleanup)
   return next
+}
+
+function statusSnapshot() {
+  return {
+    ...status,
+    bot: cfg.bot,
+    dispatcher: dispatcherHandle,
+    workspaceId: cfg.workspaceId,
+    queued: inboundQueue.length,
+    active: activeInbound,
+    retrying: retryingFailed,
+  }
+}
+
+function broadcastStatus(): void {
+  orcaRef?.panels.post('wecom.changed', {
+    status: sanitize(statusSnapshot()),
+    dispatched: sanitize(dispatched),
+  })
 }
 
 function broadcastChanged(): void {
   orcaRef?.panels.post('wecom.changed', {
-    status: sanitize(status),
+    status: sanitize(statusSnapshot()),
     dispatched: sanitize(dispatched),
     messages: sanitize(messageLog),
   })
@@ -264,7 +370,6 @@ let client: AibotClient | null = null
 let orcaRef: OrcaWorkerApi | null = null
 let dispatcherHandle = ''
 
-const PLUGIN_DIR = join(HOME, 'Documents', 'orca-wecom')
 const STREAM_TIMEOUT_MS = 8 * 60 * 1000
 const THINK_OPEN = "<think>"
 const THINK_CLOSE = "</think>"
@@ -273,11 +378,13 @@ type ActiveStream = {
   frame: unknown
   streamId: string
   chatId: string
+  msgId: string
   closed: boolean
   chain: Promise<void>
   timer: ReturnType<typeof setTimeout>
 }
 
+/** 按 msgId 保存：每个入站消息帧有独立的 replyStream 上下文，同会话排队消息互不覆盖 */
 const activeStreams = new Map<string, ActiveStream>()
 
 /** 企微流式卡片：思考中保持 think 标签未闭合；finish 时只留最终正文 */
@@ -289,44 +396,43 @@ function streamContent(thinking: string, answer = '', finish = false): string {
   return ans ? `${THINK_OPEN}${think}${THINK_CLOSE}\n${ans}` : `${THINK_OPEN}${think}`
 }
 
-function startReplyStream(rawFrame: unknown, chatId: string, thinking: string): void {
+function startReplyStream(rawFrame: unknown, chatId: string, msgId: string, thinking: string): void {
   const c = client
   if (!c || typeof c.replyStream !== 'function') return
-  const prev = activeStreams.get(chatId)
-  if (prev) {
-    prev.closed = true
-    clearTimeout(prev.timer)
-    activeStreams.delete(chatId)
-    void prev.chain
-      .then(() => c.replyStream(prev.frame, prev.streamId, '已收到新消息，正在处理…', true))
-      .catch(() => {})
+  const existing = activeStreams.get(msgId)
+  if (existing) {
+    existing.closed = true
+    clearTimeout(existing.timer)
+    activeStreams.delete(msgId)
   }
   const record: ActiveStream = {
     frame: rawFrame,
     streamId: generateReqId('stream'),
     chatId,
+    msgId,
     closed: false,
     chain: Promise.resolve(),
     timer: undefined as unknown as ReturnType<typeof setTimeout>,
   }
-  activeStreams.set(chatId, record)
+  activeStreams.set(msgId, record)
   record.chain = record.chain
     .then(() => c.replyStream(rawFrame, record.streamId, streamContent(thinking), false))
     .then(() => {})
     .catch((e) => {
       record.closed = true
-      if (activeStreams.get(chatId) === record) activeStreams.delete(chatId)
+      clearTimeout(record.timer)
+      if (activeStreams.get(msgId) === record) activeStreams.delete(msgId)
       orcaRef?.log(`replyStream start failed: ${e instanceof Error ? e.message : String(e)}`)
     })
   record.timer = setTimeout(() => {
-    void finishStream(chatId, '处理时间较长，结果稍后回复。')
+    void finishStream(msgId, chatId, '处理时间较长，结果稍后回复。')
   }, STREAM_TIMEOUT_MS)
 }
 
-async function updateStream(chatId: string, thinking: string, answer = ''): Promise<void> {
-  const st = activeStreams.get(chatId)
+async function updateStream(msgId: string, chatId: string, thinking: string, answer = ''): Promise<void> {
+  const st = activeStreams.get(msgId)
   const c = client
-  if (!st || st.closed || !c) return
+  if (!st || st.closed || st.chatId !== chatId || !c) return
   st.chain = st.chain
     .then(() => c.replyStream(st.frame, st.streamId, streamContent(thinking, answer), false))
     .then(() => {})
@@ -336,13 +442,13 @@ async function updateStream(chatId: string, thinking: string, answer = ''): Prom
   await st.chain
 }
 
-async function finishStream(chatId: string, content: string): Promise<boolean> {
-  const st = activeStreams.get(chatId)
+async function finishStream(msgId: string, chatId: string, content: string): Promise<boolean> {
+  const st = activeStreams.get(msgId)
   const c = client
-  if (!st || st.closed || !c) return false
+  if (!st || st.closed || st.chatId !== chatId || !c) return false
   st.closed = true
   clearTimeout(st.timer)
-  activeStreams.delete(chatId)
+  activeStreams.delete(msgId)
   try {
     await st.chain
     await c.replyStream(st.frame, st.streamId, streamContent('', content, true), true)
@@ -351,6 +457,24 @@ async function finishStream(chatId: string, content: string): Promise<boolean> {
     orcaRef?.log(`replyStream finish failed: ${e instanceof Error ? e.message : String(e)}`)
     return false
   }
+}
+
+/** 指定 msgId 时只结束该消息；未指定（兼容旧 bot）按 FIFO 取该会话最早的未结束流 */
+function pickStreamForReply(chatId: string, msgId?: string): ActiveStream | undefined {
+  if (msgId) {
+    const st = activeStreams.get(msgId)
+    return st && st.chatId === chatId && !st.closed ? st : undefined
+  }
+  for (const st of activeStreams.values()) {
+    if (st.chatId === chatId && !st.closed) return st
+  }
+  return undefined
+}
+
+async function finishStreamForChat(chatId: string, content: string, msgId?: string): Promise<boolean> {
+  const st = pickStreamForReply(chatId, msgId)
+  if (!st) return false
+  return finishStream(st.msgId, st.chatId, content)
 }
 
 async function sendViaWecomCli(chatId: string, content: string): Promise<void> {
@@ -395,17 +519,27 @@ function rememberSeen(msgId: string): void {
   if (!seenPersistTimer) {
     seenPersistTimer = setTimeout(() => {
       seenPersistTimer = undefined
-      void enqueueWrite(SEEN_KEY, async () => {
-        await orcaRef?.storage.set(SEEN_KEY, sanitize([...seenMsgIds.entries()])).catch(() => {})
-      })
+      void persistSeenNow()
     }, 1000)
   }
+}
+
+function persistSeenNow(): Promise<void> {
+  if (seenPersistTimer) {
+    clearTimeout(seenPersistTimer)
+    seenPersistTimer = undefined
+  }
+  const snapshot = sanitize([...seenMsgIds.entries()])
+  return enqueueWrite(SEEN_KEY, async () => {
+    await orcaRef?.storage.set(SEEN_KEY, snapshot).catch(() => {})
+  })
 }
 
 export function sanitizeFileName(name: string, fallback = 'media'): string {
   const base = String(name ?? '').replace(/\\/g, '/').split('/').pop() ?? ''
   const cleaned = base.replace(/[\u0000-\u001f<>:"|?*]+/g, ' ').trim()
-  return (cleaned || fallback).slice(0, 120)
+  const safe = cleaned && !/^\.+$/.test(cleaned) ? cleaned : fallback
+  return (safe || fallback).slice(0, 120)
 }
 
 export function sniffExt(buffer: Uint8Array): string {
@@ -455,8 +589,8 @@ async function fetchMedia(
   let lastError = ''
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const downloaded = await downloadToInbox(msgId, item.url, item.aeskey, fallbackName)
-    if (downloaded) return { path: downloaded, fromDownload: true, error: '' }
-    lastError = `download failed (attempt ${attempt})`
+    if (downloaded.path) return { path: downloaded.path, fromDownload: true, error: '' }
+    lastError = downloaded.error || `download failed (attempt ${attempt})`
     if (attempt < 3) await sleep(500 * attempt)
   }
   return { path: '', fromDownload: false, error: lastError }
@@ -676,6 +810,18 @@ async function ensureDispatcher(orca: OrcaWorkerApi): Promise<string> {
   return handle
 }
 
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+function hexOf(value: string): string {
+  return Buffer.from(value, 'utf8').toString('hex')
+}
+
+function replyFileFor(msgId: string): string {
+  return join(REPLIES_DIR, `${msgId.replace(/[^a-zA-Z0-9_-]/g, '_')}.md`)
+}
+
 /** 把一条企微消息作为 handoff 交给 bot */
 async function handoffTo(payload: {
   bot: string
@@ -686,7 +832,15 @@ async function handoffTo(payload: {
   msgId: string
 }): Promise<string> {
   if (!dispatcherHandle) throw new Error('派发终端未就绪')
+  await mkdir(REPLIES_DIR, { recursive: true, mode: 0o700 }).catch(() => {})
   const subject = `${payload.where}·${payload.who}：${payload.text.slice(0, 40) || '(空消息)'}`
+  const replyFile = replyFileFor(payload.msgId)
+  const chatHex = hexOf(payload.chatId)
+  const msgHex = hexOf(payload.msgId)
+  const replyHex = hexOf(replyFile)
+  const pluginHex = hexOf(cfg.pluginDir)
+  const pyCommand = `python3 -c 'import json,subprocess; p=json.dumps({"chatId":bytes.fromhex("${chatHex}").decode(),"msgId":bytes.fromhex("${msgHex}").decode(),"content":open(bytes.fromhex("${replyHex}").decode(),encoding="utf-8").read()},ensure_ascii=False); print(subprocess.run(["orca","plugin","dev","request",bytes.fromhex("${pluginHex}").decode(),"wecom.reply","--data",p,"--json"],capture_output=True,text=True).stdout)'`
+  const fallbackCommand = `wecom-cli message aibot send --chat-id ${shellQuote(payload.chatId)} --msg-type markdown --markdown '{"content":"<回复内容>"}'`
   const body = [
     '来自企业微信的一条真实消息，请处理并用 wecom-cli 回复到下面这个会话。',
     '',
@@ -699,11 +853,11 @@ async function handoffTo(payload: {
     '',
     '回复方式（必须自己执行，二选一）：',
     'A. 推荐（会结束企业微信里「思考中/正在整理」的流式卡片，直接成为最终答复）：',
-    '   先把回复正文写入 /tmp/reply.md，再执行：',
-    `   python3 -c 'import json,subprocess; p=json.dumps({"chatId":"${payload.chatId}","content":open("/tmp/reply.md",encoding="utf-8").read()},ensure_ascii=False); print(subprocess.run(["orca","plugin","dev","request","${PLUGIN_DIR}","wecom.reply","--data",p,"--json"],capture_output=True,text=True).stdout)'`,
+    `   先把回复正文写入 ${replyFile}，再执行：`,
+    `   ${pyCommand}`,
     '   返回结果含 "ok":true 即已发出。',
     'B. 备用（发送一条普通消息，不会结束流式卡片）：',
-    `   wecom-cli message aibot send --chat-id "${payload.chatId}" --msg-type markdown --markdown '{"content":"<回复内容>"}'`,
+    `   ${fallbackCommand}`,
     '',
     '注意：企业微信 markdown 支持表格/标题/代码块/引用/列表/链接；不支持删除线(~~)和分割线(---)。',
     '只发给人看的内容，不要过程叙述、命令或 token 用量。',
@@ -733,9 +887,27 @@ async function handoffTo(payload: {
 
 // ---------------- 长连接 ----------------
 
+export function parseShellExport(zshenv: string, key: string): string {
+  const lineRe = new RegExp(`^export\\s+${key}=(.+)$`)
+  for (const rawLine of zshenv.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const match = line.match(lineRe)
+    if (!match) continue
+    let value = match[1].trim()
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1)
+    } else {
+      value = value.replace(/\s+#.*$/, '').trim()
+    }
+    if (value) return value
+  }
+  return ''
+}
+
 async function readCredentials(): Promise<{ id: string; key: string }> {
   const zshenv = await readFile(join(HOME, '.zshenv'), 'utf8').catch(() => '')
-  const pick = (key: string): string => zshenv.match(new RegExp(`export ${key}="?([^"\\n]+)"?`))?.[1] ?? ''
+  const pick = (key: string): string => parseShellExport(zshenv, key)
   return {
     id: process.env.WECOM_BOT_ID || pick('WECOM_BOT_ID'),
     key: process.env.WECOM_BOT_SECRET || pick('WECOM_BOT_SECRET'),
@@ -745,51 +917,97 @@ async function readCredentials(): Promise<{ id: string; key: string }> {
 async function startClient(orca: OrcaWorkerApi): Promise<void> {
   const { id, key } = await readCredentials()
   if (!id || !key) {
+    status.connected = false
     status.lastError = 'missing Bot ID / Secret'
     await updateStatusBar()
+    broadcastStatus()
     return
   }
   status.botId = id
 
-  const ws = new AiBot.WSClient({ botId: id, secret: key, maxReconnectAttempts: -1 }) as AibotClient
+  let created: AibotClient | null = null
+  try {
+    created = new AiBot.WSClient({
+      botId: id,
+      secret: key,
+      maxReconnectAttempts: -1,
+      logger: createSdkLogger(orca),
+    }) as AibotClient
+  } catch (e) {
+    status.connected = false
+    status.lastError = `init client failed: ${clampLog(e, 180)}`
+    await updateStatusBar()
+    broadcastStatus()
+    return
+  }
+  if (!created) return
+  const ws = created
   client = ws
+  const isCurrent = (): boolean => client === ws
 
   ws.on('authenticated', () => {
+    if (!isCurrent()) return
     status.connected = true
     status.lastError = ''
     status.since = Date.now()
     orca.log(`WeCom 已连接，派发目标 bot:${cfg.bot}`)
     void updateStatusBar()
+    broadcastStatus()
   })
   ws.on('disconnected', (reason) => {
+    if (!isCurrent()) return
     status.connected = false
-    status.lastError = `disconnected: ${String(reason)}`
+    status.lastError = `disconnected: ${clampLog(reason, 160)}`
     void updateStatusBar()
+    broadcastStatus()
   })
   ws.on('error', (e) => {
+    if (!isCurrent()) return
     status.connected = false
-    status.lastError = e instanceof Error ? e.message : String(e)
+    status.lastError = clampLog(e, 200)
     void updateStatusBar()
+    broadcastStatus()
   })
 
   const processMessage = async (
     raw: unknown,
-    meta: { chatId: string; isGroup: boolean; userId: string; msgId: string; parts: InboundPart[]; msgtype: string }
+    meta: {
+      chatId: string
+      isGroup: boolean
+      userId: string
+      msgId: string
+      parts: InboundPart[]
+      msgtype: string
+      who: string
+    }
   ): Promise<void> => {
-    let chatId = ''
     try {
-      const body = asFrame(raw).body ?? {}
-      const { isGroup, userId, msgId } = meta
-      const parts = meta.parts
-      chatId = meta.chatId
+      const { isGroup, userId, msgId, parts, who } = meta
+      const chatId = meta.chatId
       const where = isGroup ? '群聊' : '单聊'
-      const who = body.from?.name ?? body.from?.userid ?? '未知'
       const bot = resolveBot(isGroup, chatId, userId)
-      status.handled += 1
-      void updateStatusBar()
 
       const { text, mediaErrors } = await renderInbound(parts, msgId)
-      if (!text) return
+      if (!text) {
+        upsertMessage({
+          id: `${msgId}-${Date.now()}`,
+          msgId,
+          at: Date.now(),
+          updatedAt: Date.now(),
+          chatId,
+          where,
+          who,
+          msgtype: meta.msgtype,
+          summary: partsSummary(parts),
+          parts: describeParts(parts),
+          state: 'failed',
+          note: '消息内容为空，已跳过',
+          bot,
+          mediaErrors: [],
+        })
+        await finishStream(msgId, chatId, '消息内容为空，未处理。')
+        return
+      }
 
       const item: Dispatched = {
         id: `${msgId}-${Date.now()}`,
@@ -807,6 +1025,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         item.ok = true
         item.note = `→ ${bot}（${receipt}）${mediaErrors.length ? '；媒体获取失败已入失败队列' : ''}`
         pushDispatched(item)
+        status.handled += 1
+        void updateStatusBar()
         upsertMessage({
           id: `${msgId}-${Date.now()}`,
           msgId,
@@ -841,7 +1061,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         } else {
           removeFailed(msgId)
         }
-        await updateStream(chatId, `已交给 ${bot} 处理，正在等待回复…`)
+        await updateStream(msgId, chatId, `已交给 ${bot} 处理，正在等待回复…`)
         await orca.host
           .call('notifications.show', {
             title: `WeCom · ${who}`,
@@ -849,7 +1069,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           })
           .catch(() => {})
       } catch (e) {
-        item.note = e instanceof Error ? e.message.slice(0, 200) : String(e)
+        item.note = clampLog(e, 200) || 'dispatch failed'
         pushDispatched(item)
         orca.log(`派发失败: ${item.note}`)
         upsertMessage({
@@ -882,30 +1102,50 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           mediaErrors,
           dispatched: false,
         })
-        await finishStream(chatId, '处理失败，请稍后重试。')
+        await finishStream(msgId, chatId, '处理失败，请稍后重试。')
       }
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e)
-      status.lastError = `处理消息失败: ${message.slice(0, 200)}`
+      const message = clampLog(e, 200) || 'unknown error'
+      status.lastError = `处理消息失败: ${message}`
       orcaRef?.log(status.lastError)
+      const where = meta.isGroup ? '群聊' : '单聊'
+      let bot = cfg.bot
+      try {
+        bot = resolveBot(meta.isGroup, meta.chatId, meta.userId)
+      } catch {}
       upsertMessage({
         id: `${meta.msgId}-${Date.now()}`,
         msgId: meta.msgId,
         at: Date.now(),
         updatedAt: Date.now(),
         chatId: meta.chatId,
-        where: meta.isGroup ? '群聊' : '单聊',
-        who: '未知',
+        where,
+        who: meta.who,
         msgtype: meta.msgtype,
         summary: partsSummary(meta.parts),
         parts: describeParts(meta.parts),
         state: 'failed',
         note: status.lastError,
-        bot: resolveBot(meta.isGroup, meta.chatId, meta.userId),
+        bot,
         mediaErrors: [],
       })
+      rememberFailed({
+        id: `${meta.msgId}-${Date.now()}`,
+        msgId: meta.msgId,
+        at: Date.now(),
+        chatId: meta.chatId,
+        userId: meta.userId,
+        where,
+        who: meta.who,
+        bot,
+        rawFrame: raw,
+        error: status.lastError,
+        mediaErrors: [],
+        dispatched: false,
+      })
       bumpHealth()
-      if (chatId) await finishStream(chatId, '处理失败，请稍后重试。').catch(() => {})
+      void updateStatusBar()
+      if (meta.chatId) await finishStream(meta.msgId, meta.chatId, '处理失败，请稍后重试。').catch(() => {})
     }
   }
 
@@ -914,9 +1154,13 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
     const isGroup = body.chattype === 'group'
     const userId = body.from?.userid ?? ''
     const chatId = (isGroup ? body.chatid : userId) || ''
-    if (!chatId) return
-    const msgId = String(body.msgid ?? Date.now())
-    if (seenMsgIds.has(msgId) || inflightMsgIds.has(msgId)) {
+    const rawMsgId = String(body.msgid ?? '').trim()
+    const msgId = rawMsgId || `local-${randomUUID()}`
+    if (!chatId) {
+      orcaRef?.log(`忽略无会话标识消息 msgid=${msgId}`)
+      return
+    }
+    if (rawMsgId && (seenMsgIds.has(msgId) || inflightMsgIds.has(msgId))) {
       orcaRef?.log(`忽略重复消息 msgid=${msgId}`)
       return
     }
@@ -928,9 +1172,9 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
     const where = isGroup ? '群聊' : '单聊'
     const who = body.from?.name ?? body.from?.userid ?? '未知'
     const msgtype = String(body.msgtype ?? '')
-    inflightMsgIds.add(msgId)
+    if (rawMsgId) inflightMsgIds.add(msgId)
     // 先开流式回执再入队，避免同会话排队太久超出企微回调窗口
-    startReplyStream(raw, chatId, '正在阅读消息…')
+    startReplyStream(raw, chatId, msgId, '正在阅读消息…')
     upsertMessage({
       id: `${msgId}-${Date.now()}`,
       msgId,
@@ -949,20 +1193,30 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
     })
     enqueueInbound(chatId, async () => {
       try {
-        await processMessage(raw, { chatId, isGroup, userId, msgId, parts, msgtype })
+        await processMessage(raw, { chatId, isGroup, userId, msgId, parts, msgtype, who })
       } finally {
-        inflightMsgIds.delete(msgId)
-        rememberSeen(msgId)
+        if (rawMsgId) {
+          inflightMsgIds.delete(msgId)
+          rememberSeen(msgId)
+        }
       }
     })
   }
 
   for (const event of ['message.text', 'message.image', 'message.mixed', 'message.file', 'message.voice', 'message.video']) {
     ws.on(event, (frame) => {
+      if (!isCurrent()) return
       onMessage(frame)
     })
   }
-  ws.connect()
+  try {
+    ws.connect()
+  } catch (e) {
+    status.connected = false
+    status.lastError = `connect failed: ${clampLog(e, 180)}`
+    await updateStatusBar()
+    broadcastStatus()
+  }
 }
 
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
@@ -973,8 +1227,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const parsed: unknown = JSON.parse(await readFile(join(BRIDGE_DIR, 'config.json'), 'utf8'))
     const bot = readStringField(parsed, 'orcaBot')
     const worktree = readStringField(parsed, 'orcaWorktree')
+    const pluginDir = readStringField(parsed, 'orcaPluginDir')
     if (bot) cfg.bot = bot
+    // config 里的格式是 id:<workspace-id>::<path>；host 的 workspaceId 正是 <workspace-id>::<path>
     if (worktree) cfg.workspaceId = worktree.split('id:').join('')
+    if (pluginDir) cfg.pluginDir = pluginDir.startsWith('/') ? pluginDir : join(HOME, pluginDir)
     const rawRoutes =
       typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { orcaRoutes?: unknown }).orcaRoutes)
         ? (parsed as { orcaRoutes?: unknown[] }).orcaRoutes ?? []
@@ -989,7 +1246,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       .filter((entry): entry is BotRoute => entry !== null)
     orca.log(`orcaRoutes=${cfg.routes.length}`)
   } catch (e) {
-    status.configError = e instanceof Error ? e.message.slice(0, 200) : String(e)
+    status.configError = clampLog(e, 200)
     orca.log(`配置读取失败（使用默认配置）: ${status.configError}`)
   }
 
@@ -998,13 +1255,21 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const seen = new Set<string>()
     for (const item of savedLog) {
       if (typeof item !== 'object' || item === null) continue
-      const record = item as Dispatched
+      const record = item as Partial<Dispatched>
       // 旧版本写进去的记录可能没有 id，补一个并去重，否则 List 会因重复 key 整块渲染不出来
-      if (!record.id) record.id = `restored-${Date.now()}-${dispatched.length}`
-      const key = String(record.id)
-      if (seen.has(key)) continue
-      seen.add(key)
-      dispatched.push(record)
+      const id = typeof record.id === 'string' && record.id ? record.id : `restored-${Date.now()}-${dispatched.length}`
+      if (seen.has(id)) continue
+      seen.add(id)
+      const at = typeof record.at === 'number' ? record.at : 0
+      dispatched.push({
+        id,
+        at,
+        where: typeof record.where === 'string' ? record.where : '',
+        who: typeof record.who === 'string' ? record.who : '',
+        summary: typeof record.summary === 'string' ? record.summary : '',
+        ok: record.ok === true,
+        note: typeof record.note === 'string' ? record.note : '',
+      })
       if (dispatched.length >= 20) break
     }
     orca.log(`已恢复 ${dispatched.length} 条派发记录（去重后）`)
@@ -1022,12 +1287,50 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   const savedMessages = await orca.storage.get(MESSAGES_KEY).catch(() => null)
   if (Array.isArray(savedMessages)) {
+    let repairedInterrupted = false
     for (const entry of savedMessages) {
       if (typeof entry !== 'object' || entry === null) continue
-      const record = entry as MessageEntry
-      if (!record.msgId || messageLog.some((x) => x.msgId === record.msgId)) continue
-      messageLog.push(record)
+      const record = entry as Partial<MessageEntry>
+      if (typeof record.msgId !== 'string' || !record.msgId) continue
+      if (messageLog.some((x) => x.msgId === record.msgId)) continue
+      const rawState = record.state
+      const state: MessageState =
+        rawState === 'delivered' || rawState === 'failed' || rawState === 'retried' || rawState === 'processing'
+          ? rawState
+          : 'failed'
+      let finalState = state
+      let note = typeof record.note === 'string' ? record.note : ''
+      if (state === 'processing') {
+        // 上次 worker 在处理中退出：消息状态必须闭合，不能永远停在“处理中”
+        finalState = 'failed'
+        note = note ? `${note}（上次进程中断）` : '上次进程中断，未完成'
+        repairedInterrupted = true
+      }
+      const at = typeof record.at === 'number' ? record.at : Date.now()
+      messageLog.push({
+        id: typeof record.id === 'string' && record.id ? record.id : `${record.msgId}-restored`,
+        msgId: record.msgId,
+        at,
+        updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : at,
+        chatId: typeof record.chatId === 'string' ? record.chatId : '',
+        where: typeof record.where === 'string' ? record.where : '',
+        who: typeof record.who === 'string' ? record.who : '未知',
+        msgtype: typeof record.msgtype === 'string' ? record.msgtype : '',
+        summary: typeof record.summary === 'string' ? record.summary : '',
+        parts: typeof record.parts === 'string' ? record.parts : '',
+        state: finalState,
+        note,
+        bot: typeof record.bot === 'string' && record.bot ? record.bot : cfg.bot,
+        mediaErrors: Array.isArray(record.mediaErrors)
+          ? record.mediaErrors.filter((item): item is string => typeof item === 'string')
+          : [],
+      })
       if (messageLog.length >= MAX_MESSAGES) break
+    }
+    if (repairedInterrupted) {
+      void enqueueWrite(MESSAGES_KEY, async () => {
+        await orcaRef?.storage.set(MESSAGES_KEY, sanitize(messageLog)).catch(() => {})
+      })
     }
     orca.log(`已恢复 ${messageLog.length} 条消息状态`)
   }
@@ -1055,9 +1358,25 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   if (Array.isArray(savedFailed)) {
     for (const entry of savedFailed) {
       if (typeof entry !== 'object' || entry === null) continue
-      const record = entry as FailedMessage
-      if (!record.msgId || failedQueue.some((x) => x.msgId === record.msgId)) continue
-      failedQueue.push(record)
+      const record = entry as Partial<FailedMessage>
+      if (typeof record.msgId !== 'string' || !record.msgId) continue
+      if (failedQueue.some((x) => x.msgId === record.msgId)) continue
+      failedQueue.push({
+        id: typeof record.id === 'string' && record.id ? record.id : record.msgId,
+        msgId: record.msgId,
+        at: typeof record.at === 'number' ? record.at : Date.now(),
+        chatId: typeof record.chatId === 'string' ? record.chatId : '',
+        userId: typeof record.userId === 'string' ? record.userId : '',
+        where: typeof record.where === 'string' ? record.where : '',
+        who: typeof record.who === 'string' ? record.who : '未知',
+        bot: typeof record.bot === 'string' && record.bot ? record.bot : cfg.bot,
+        rawFrame: record.rawFrame,
+        error: typeof record.error === 'string' ? record.error : '',
+        mediaErrors: Array.isArray(record.mediaErrors)
+          ? record.mediaErrors.filter((item): item is string => typeof item === 'string')
+          : [],
+        dispatched: record.dispatched === true,
+      })
       if (failedQueue.length >= MAX_FAILED) break
     }
     status.failedCount = failedQueue.length
@@ -1065,10 +1384,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     if (last) {
       status.lastFailureAt = last.at || 0
       status.lastFailureMsgId = last.msgId
+      status.lastError = last.error || status.lastError
       status.lastMediaError = (last.mediaErrors || []).join('; ').slice(0, 240)
     }
     orca.log(`已恢复 ${failedQueue.length} 条失败队列`)
   }
+
+  void pruneOldArtifacts().catch(() => {})
 
   try {
     dispatcherHandle = await ensureDispatcher(orca)
@@ -1077,14 +1399,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     orca.log(status.lastError)
   }
 
-  orca.panels.handle('wecom.status', () =>
-    sanitize({
-      ...status,
-      bot: cfg.bot,
-      dispatcher: dispatcherHandle,
-      workspaceId: cfg.workspaceId,
-    })
-  )
+  orca.panels.handle('wecom.status', () => sanitize(statusSnapshot()))
   orca.panels.handle('wecom.dispatched', () => sanitize({ dispatched }))
   orca.panels.handle('wecom.messages', () => sanitize({ messages: messageLog }))
   orca.panels.handle('wecom.failed', () =>
@@ -1095,13 +1410,19 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.panels.handle('wecom.diagnostics', () =>
     sanitize({
       plugin: 'wecom-bridge',
-      version: '0.7.0',
+      version: PLUGIN_VERSION,
       generatedAt: new Date().toISOString(),
-      status,
+      status: statusSnapshot(),
       queued: inboundQueue.length,
+      active: activeInbound,
       activeChats: activeChatKeys.size,
+      streams: activeStreams.size,
+      retrying: retryingFailed,
+      seen: seenMsgIds.size,
       routes: cfg.routes.length,
       bot: cfg.bot,
+      workspaceId: cfg.workspaceId,
+      pluginDir: cfg.pluginDir,
       failed: failedQueue.map(({ rawFrame: _rawFrame, ...rest }) => rest),
       recentMessages: messageLog.slice(0, 10),
       recentDispatched: dispatched.slice(0, 10),
@@ -1112,109 +1433,129 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       return sanitize({ ok: false, error: 'retry already in progress', total: 0, succeeded: 0, failed: 0, remaining: failedQueue.length })
     }
     retryingFailed = true
+    broadcastStatus()
     const snapshot = [...failedQueue]
     let succeeded = 0
     let stillFailed = 0
+    let skipped = 0
     try {
       for (const entry of snapshot) {
-      try {
-        const frame = entry.rawFrame as WecomFrame
-        const parts = parseParts(asFrame(frame).body)
-        if (!parts.length) {
-          removeFailed(entry.msgId)
-          continue
-        }
-        const { text, mediaErrors } = await renderInbound(parts, entry.msgId)
-        if (!text) {
+        try {
+          const frame = entry.rawFrame as WecomFrame
+          const parts = parseParts(asFrame(frame).body)
+          if (!parts.length) {
+            skipped += 1
+            removeFailed(entry.msgId)
+            const existing = messageLog.find((x) => x.msgId === entry.msgId)
+            if (existing) upsertMessage({ ...existing, note: '重试跳过：原始消息内容为空' })
+            continue
+          }
+          const { text, mediaErrors } = await renderInbound(parts, entry.msgId)
+          if (!text) {
+            skipped += 1
+            removeFailed(entry.msgId)
+            const existing = messageLog.find((x) => x.msgId === entry.msgId)
+            if (existing) upsertMessage({ ...existing, note: '重试跳过：无法解析出文本内容' })
+            continue
+          }
+          const prefix = entry.dispatched ? '[重试补发] ' : ''
+          const bot = entry.bot || cfg.bot
+          const receipt = await handoffTo({
+            bot,
+            chatId: entry.chatId,
+            where: entry.where || '会话',
+            who: entry.who || '未知',
+            text: `${prefix}${text}`,
+            msgId: entry.msgId,
+          })
+          if (mediaErrors.length) {
+            entry.mediaErrors = mediaErrors
+            entry.error = 'media failed'
+            entry.dispatched = true
+            status.mediaFailures += 1
+            status.lastMediaError = mediaErrors.join('; ').slice(0, 240)
+            stillFailed += 1
+          } else {
+            removeFailed(entry.msgId)
+            succeeded += 1
+          }
+          pushDispatched({
+            id: `retry-${entry.msgId}-${Date.now()}`,
+            at: Date.now(),
+            where: entry.where,
+            who: entry.who,
+            summary: `${prefix}${text}`.slice(0, 120),
+            ok: true,
+            note: `→ ${bot}（${receipt}）${mediaErrors.length ? '；仍有媒体失败' : '；重试成功'}`,
+          })
+          upsertMessage({
+            id: entry.id,
+            msgId: entry.msgId,
+            at: entry.at,
+            updatedAt: Date.now(),
+            chatId: entry.chatId,
+            where: entry.where,
+            who: entry.who,
+            msgtype: 'retry',
+            summary: `${prefix}${partsSummary(parts)}`.slice(0, 120),
+            parts: describeParts(parts),
+            state: mediaErrors.length ? 'failed' : 'delivered',
+            note: mediaErrors.length ? `重试后仍存在媒体下载失败: ${mediaErrors.join('; ')}` : `重试成功 → ${bot}（${receipt}）`,
+            bot,
+            mediaErrors,
+          })
+        } catch (e) {
+          entry.error = clampLog(e, 200)
+          status.lastError = entry.error
           stillFailed += 1
-          continue
+          upsertMessage({
+            id: entry.id,
+            msgId: entry.msgId,
+            at: entry.at,
+            updatedAt: Date.now(),
+            chatId: entry.chatId,
+            where: entry.where,
+            who: entry.who,
+            msgtype: 'retry',
+            summary: entry.error,
+            parts: '',
+            state: 'failed',
+            note: `重试失败: ${entry.error}`,
+            bot: entry.bot || cfg.bot,
+            mediaErrors: Array.isArray(entry.mediaErrors) ? entry.mediaErrors : [],
+          })
         }
-        const prefix = entry.dispatched ? '[重试补发] ' : ''
-        const receipt = await handoffTo({
-          bot: entry.bot,
-          chatId: entry.chatId,
-          where: entry.where,
-          who: entry.who,
-          text: `${prefix}${text}`,
-          msgId: entry.msgId,
-        })
-        if (mediaErrors.length) {
-          entry.mediaErrors = mediaErrors
-          entry.error = 'media failed'
-          status.mediaFailures += 1
-          status.lastMediaError = mediaErrors.join('; ').slice(0, 240)
-          stillFailed += 1
-        } else {
-          removeFailed(entry.msgId)
-          succeeded += 1
-        }
-        pushDispatched({
-          id: `retry-${entry.msgId}-${Date.now()}`,
-          at: Date.now(),
-          where: entry.where,
-          who: entry.who,
-          summary: `${prefix}${text}`.slice(0, 120),
-          ok: true,
-          note: `→ ${entry.bot}（${receipt}）${mediaErrors.length ? '；仍有媒体失败' : '；重试成功'}`,
-        })
-        upsertMessage({
-          id: entry.id,
-          msgId: entry.msgId,
-          at: entry.at,
-          updatedAt: Date.now(),
-          chatId: entry.chatId,
-          where: entry.where,
-          who: entry.who,
-          msgtype: 'retry',
-          summary: `${prefix}${partsSummary(parts)}`.slice(0, 120),
-          parts: describeParts(parts),
-          state: mediaErrors.length ? 'failed' : 'delivered',
-          note: mediaErrors.length ? `重试后仍存在媒体下载失败: ${mediaErrors.join('; ')}` : `重试成功 → ${entry.bot}（${receipt}）`,
-          bot: entry.bot,
-          mediaErrors,
-        })
-      } catch (e) {
-        entry.error = e instanceof Error ? e.message.slice(0, 200) : String(e)
-        stillFailed += 1
-        upsertMessage({
-          id: entry.id,
-          msgId: entry.msgId,
-          at: entry.at,
-          updatedAt: Date.now(),
-          chatId: entry.chatId,
-          where: entry.where,
-          who: entry.who,
-          msgtype: 'retry',
-          summary: entry.error,
-          parts: '',
-          state: 'failed',
-          note: `重试失败: ${entry.error}`,
-          bot: entry.bot,
-          mediaErrors: entry.mediaErrors,
-        })
-      }
       }
     } finally {
       retryingFailed = false
     }
     await persistFailed()
     status.failedCount = failedQueue.length
+    await updateStatusBar()
     bumpHealth()
-    return sanitize({ ok: true, total: snapshot.length, succeeded, failed: stillFailed, remaining: failedQueue.length })
-  })
-  orca.panels.handle('wecom.clear', () => {
-    dispatched.length = 0
-    void enqueueWrite(LOG_KEY, async () => {
-      await orca.storage.set(LOG_KEY, []).catch(() => {})
-    })
     broadcastChanged()
-    return { ok: true }
+    return sanitize({ ok: true, total: snapshot.length, succeeded, failed: stillFailed, skipped, remaining: failedQueue.length })
+  })
+  orca.panels.handle('wecom.clear', async () => {
+    dispatched.length = 0
+    messageLog.length = 0
+    broadcastChanged()
+    await Promise.all([
+      enqueueWrite(LOG_KEY, async () => {
+        await orca.storage.set(LOG_KEY, []).catch(() => {})
+      }),
+      enqueueWrite(MESSAGES_KEY, async () => {
+        await orca.storage.set(MESSAGES_KEY, []).catch(() => {})
+      }),
+    ])
+    return sanitize({ ok: true })
   })
   orca.panels.handle('wecom.reply', async (data: unknown) => {
     const chatId = readStringField(data, 'chatId')
+    const msgId = readStringField(data, 'msgId')
     const content = readStringField(data, 'content')
     if (!chatId || !content) return { ok: false, error: 'chatId 和 content 必填' }
-    if (await finishStream(chatId, content)) return { ok: true, via: 'stream' }
+    if (await finishStreamForChat(chatId, content, msgId || undefined)) return { ok: true, via: 'stream' }
     try {
       await sendViaWecomCli(chatId, content)
       return { ok: true, via: 'wecom-cli' }
@@ -1223,26 +1564,50 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
   })
   orca.panels.handle('wecom.reconnect', async () => {
+    if (reconnecting) return { ok: false, error: 'reconnect already in progress' }
+    reconnecting = true
     try {
-      client?.disconnect()
-    } catch {}
-    client = null
-    status.connected = false
-    dispatcherHandle = await ensureDispatcher(orca).catch(() => dispatcherHandle)
-    await startClient(orca)
-    return { ok: true }
+      const old = client
+      client = null
+      status.connected = false
+      try {
+        old?.disconnect()
+      } catch {}
+      try {
+        dispatcherHandle = await ensureDispatcher(orca)
+      } catch (e) {
+        status.lastError = `派发终端不可用: ${clampLog(e, 160)}`
+        orca.log(status.lastError)
+      }
+      await startClient(orca)
+      await updateStatusBar()
+      broadcastStatus()
+      return sanitize({ ok: true })
+    } finally {
+      reconnecting = false
+    }
   })
 
   await startClient(orca)
   await updateStatusBar()
+  broadcastChanged()
   orca.log(`worker ready: bot=${cfg.bot}, dispatcher=${dispatcherHandle || '(none)'}`)
 }
 
-export function deactivate(): void {
-  for (const st of activeStreams.values()) clearTimeout(st.timer)
+export async function deactivate(): Promise<void> {
+  for (const st of activeStreams.values()) {
+    st.closed = true
+    clearTimeout(st.timer)
+  }
   activeStreams.clear()
+  const old = client
+  client = null
   try {
-    client?.disconnect()
+    old?.disconnect()
   } catch {}
   void orcaRef?.host.call('statusBar.update', { id: 'wecom', visible: false }).catch(() => {})
+  if (orcaRef) {
+    await persistSeenNow().catch(() => {})
+    await Promise.allSettled([...writeChains.values()])
+  }
 }

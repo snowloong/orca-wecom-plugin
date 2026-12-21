@@ -24,6 +24,10 @@ export type WecomStatus = {
   lastMediaError: string
   /** config.json 读取失败信息（无则空） */
   configError: string
+  /** 入站队列等待数 / 正在处理数 / 重试互斥状态（0.9.0 起） */
+  queued?: number
+  active?: number
+  retrying?: boolean
 }
 
 export type WecomMessageEntry = {
@@ -75,15 +79,23 @@ declare module 'orca' {
     'wecom.dispatched': { output: { dispatched: WecomDispatched[] } }
     /** Inbound message ledger with processing state */
     'wecom.messages': { output: { messages: WecomMessageEntry[] } }
-    /** Clear the visible message log (does not affect the bot) */
+    /** Clear the visible message ledger + dispatched history (does not affect the bot or the failed retry queue) */
     'wecom.clear': { output: { ok: boolean } }
     /** Reconnect the long connection and re-resolve the dispatcher terminal */
-    'wecom.reconnect': { output: { ok: boolean } }
+    'wecom.reconnect': { output: { ok: boolean; error?: string } }
     /** Failed message queue (persisted for replay) */
     'wecom.failed': { output: { failed: WecomFailedEntry[] } }
     /** Retry failed queue: re-fetch media and re-dispatch handoff */
     'wecom.retryFailed': {
-      output: { ok: boolean; total: number; succeeded: number; failed: number; remaining: number; error?: string }
+      output: {
+        ok: boolean
+        total: number
+        succeeded: number
+        failed: number
+        remaining: number
+        skipped?: number
+        error?: string
+      }
     }
     /** Redacted diagnostics snapshot for support */
     'wecom.diagnostics': { output: Record<string, unknown> }

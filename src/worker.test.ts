@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { parseParts, sanitizeFileName, sniffExt } from './worker'
+import { parseParts, parseShellExport, pickRouteBot, sanitizeFileName, sniffExt } from './worker'
 
 test('parses mixed text/image/file in wire order', () => {
   const parts = parseParts({
@@ -34,7 +34,32 @@ test('parses standalone file/image and voice transcript', () => {
 
 test('sanitizes file names and sniffs media extensions', () => {
   assert.equal(sanitizeFileName('../a/b:c?.pdf'), 'b c .pdf')
+  assert.equal(sanitizeFileName('..'), 'media')
+  assert.equal(sanitizeFileName('.'), 'media')
   assert.equal(sniffExt(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a])), '.png')
   assert.equal(sniffExt(Buffer.from('%PDF-1.7')), '.pdf')
   assert.equal(sniffExt(Buffer.from('plain')), '')
+})
+
+test('routes by chatId, then userId, then default bot', () => {
+  const routes = [
+    { bot: 'group-bot', chatId: 'chat-g' },
+    { bot: 'user-bot', userId: 'user-1' },
+  ]
+  assert.equal(pickRouteBot(routes, 'default-bot', 'chat-g', 'user-1'), 'group-bot')
+  assert.equal(pickRouteBot(routes, 'default-bot', 'user-1', 'user-1'), 'user-bot')
+  assert.equal(pickRouteBot(routes, 'default-bot', 'chat-x', 'user-2'), 'default-bot')
+})
+
+test('parses shell exports, ignoring comments and stripping quotes', () => {
+  const zshenv = [
+    '# export WECOM_BOT_ID=wrong',
+    'export WECOM_BOT_ID="id-1"',
+    "export WECOM_BOT_SECRET='sec ret'",
+    'export OTHER=1 # trailing comment',
+  ].join('\n')
+  assert.equal(parseShellExport(zshenv, 'WECOM_BOT_ID'), 'id-1')
+  assert.equal(parseShellExport(zshenv, 'WECOM_BOT_SECRET'), 'sec ret')
+  assert.equal(parseShellExport(zshenv, 'OTHER'), '1')
+  assert.equal(parseShellExport(zshenv, 'MISSING'), '')
 })

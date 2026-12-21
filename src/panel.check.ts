@@ -1,5 +1,10 @@
 import { defineCheck } from 'orca/testing'
 
 export default defineCheck({
-  fresh: {},
+  fresh: {
+    results: {
+      'terminal.list': { terminals: [], truncated: false },
+      'terminal.create': { terminalId: 'term_check' },
+    },
+  },
 })

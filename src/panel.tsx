@@ -46,8 +46,19 @@ function ago(at: number): string {
   return `${Math.round(hours / 24)}d ago`
 }
 
+function clip(value: unknown, max: number): string {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim()
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+function errText(e: unknown): string {
+  return clip(e instanceof Error ? e.message : String(e), 180) || 'unknown error'
+}
+
 function metaOf(item: WecomMessageEntry): string {
-  return `${item.where} · ${item.who} · ${item.state} · ${ago(item.updatedAt || item.at)} · ${item.parts || item.msgtype} · ${item.note}`
+  const head = `${item.where} · ${item.who} · ${item.state} · ${ago(item.updatedAt || item.at)} · ${item.parts || item.msgtype}`
+  const note = clip(item.note, 180)
+  return note ? `${head} · ${note}` : head
 }
 
 function inTab(item: WecomMessageEntry, tab: string): boolean {
@@ -57,29 +68,41 @@ function inTab(item: WecomMessageEntry, tab: string): boolean {
 }
 
 function matched(item: WecomMessageEntry, text: string): boolean {
-  if (!text) return true
-  return `${item.who} ${item.where} ${item.summary} ${item.note} ${item.parts}`
+  const needle = text.trim().toLowerCase()
+  if (!needle) return true
+  return `${item.msgId} ${item.who} ${item.where} ${item.state} ${item.bot} ${item.summary} ${item.note} ${item.parts}`
     .toLowerCase()
-    .includes(text.toLowerCase())
+    .includes(needle)
 }
 
 function refresh(): void {
-  void plugin.request('wecom.status').then((s) => set(status, s))
-  void plugin.request('wecom.messages').then((r) => {
-    set(messages, r.messages)
-    set(refreshedAt, Date.now())
-  })
+  void plugin
+    .request('wecom.status')
+    .then((s) => set(status, s))
+    .catch((e: unknown) => set(hint, `Refresh failed: ${errText(e)}`))
+  void plugin
+    .request('wecom.messages')
+    .then((r) => {
+      set(messages, Array.isArray(r.messages) ? r.messages : [])
+      set(refreshedAt, Date.now())
+    })
+    .catch((e: unknown) => set(hint, `Refresh failed: ${errText(e)}`))
 }
 
 function clearLog(): void {
   set(hint, 'Clearing…')
   void plugin
     .request('wecom.clear')
-    .then(() => {
+    .then((r) => {
+      if (!r.ok) {
+        set(hint, 'Clear failed')
+        return
+      }
       set(messages, [])
+      set(refreshedAt, Date.now())
       set(hint, 'Log cleared')
     })
-    .catch((e: unknown) => set(hint, `Clear failed: ${e instanceof Error ? e.message : String(e)}`))
+    .catch((e: unknown) => set(hint, `Clear failed: ${errText(e)}`))
 }
 
 function retryFailed(): void {
@@ -89,9 +112,17 @@ function retryFailed(): void {
     .request('wecom.retryFailed')
     .then((r) => {
       refresh()
-      set(hint, `Retry done: ${r.succeeded}/${r.total} succeeded, ${r.remaining} remaining`)
+      if (!r.ok) {
+        set(hint, `Retry failed: ${r.error || 'already running'}`)
+        return
+      }
+      const parts = [`${r.succeeded}/${r.total} succeeded`]
+      if (r.failed) parts.push(`${r.failed} failed`)
+      if (r.skipped) parts.push(`${r.skipped} skipped`)
+      parts.push(`${r.remaining} remaining`)
+      set(hint, `Retry done: ${parts.join(', ')}`)
     })
-    .catch((e: unknown) => set(hint, `Retry failed: ${e instanceof Error ? e.message : String(e)}`))
+    .catch((e: unknown) => set(hint, `Retry failed: ${errText(e)}`))
     .finally(() => set(busy, false))
 }
 
@@ -100,10 +131,12 @@ function reconnect(): void {
   set(hint, 'Reconnecting…')
   void plugin
     .request('wecom.reconnect')
-    .then(() => {
+    .then((r) => {
+      if (!r.ok) throw new Error(r.error || 'reconnect refused')
       refresh()
       set(hint, 'Reconnected')
     })
+    .catch((e: unknown) => set(hint, `Reconnect failed: ${errText(e)}`))
     .finally(() => set(busy, false))
 }
 
@@ -113,7 +146,7 @@ export function setup(ctx: PanelContext): void {
   ctx.subscriptions.push({ dispose: () => clearInterval(timer) })
   ctx.subscriptions.push(
     plugin.on('wecom.changed', (payload) => {
-      set(status, payload.status)
+      if (payload.status) set(status, payload.status)
       if (Array.isArray(payload.messages)) set(messages, payload.messages)
       set(refreshedAt, Date.now())
     })
@@ -142,21 +175,28 @@ export default function Panel() {
           <IconButton
             icon="plug"
             label="Reconnect WeCom long connection"
-            tooltip={working ? 'Reconnecting…' : 'Reconnect'}
+            tooltip={working ? 'Working…' : 'Reconnect'}
             variant="ghost"
             disabled={working}
             onPress={reconnect}
           />
           <IconButton
-            icon="refresh"
+            icon="warning"
             label="Retry failed messages"
-            tooltip={s?.failedCount ? `Retry ${s.failedCount} failed message(s)` : 'No failed messages'}
+            tooltip={working ? 'Working…' : s?.failedCount ? `Retry ${s.failedCount} failed message(s)` : 'No failed messages'}
             variant="ghost"
             disabled={working || !s?.failedCount}
             onPress={retryFailed}
           />
           <IconButton icon="refresh" label="Refresh message log" tooltip="Refresh" variant="ghost" onPress={refresh} />
-          <IconButton icon="delete" label="Clear message log" tooltip="Clear log" variant="ghost" onPress={clearLog} />
+          <IconButton
+            icon="delete"
+            label="Clear message log"
+            tooltip="Clear message log"
+            variant="ghost"
+            disabled={working}
+            onPress={clearLog}
+          />
         </Row>
       </Row>
 
@@ -170,27 +210,27 @@ export default function Panel() {
       </Text>
       <Text muted size="xs">
         {s
-          ? `health · failed queue ${s.failedCount} · media failures ${s.mediaFailures} · dispatch failures ${s.dispatchFailures}`
+          ? `health · failed queue ${s.failedCount} · media failures ${s.mediaFailures} · dispatch failures ${s.dispatchFailures} · queued ${s.queued ?? 0}${s.retrying ? ' · retrying' : ''}`
           : 'health · loading…'}
       </Text>
       {s?.lastMediaError ? (
         <Text size="xs" tone="danger">
-          last media error · {s.lastMediaError}
+          last media error · {clip(s.lastMediaError, 240)}
         </Text>
       ) : null}
 
       {s?.configError ? (
         <Text size="xs" tone="warning">
-          config error · {s.configError}
+          config error · {clip(s.configError, 200)}
         </Text>
       ) : null}
       {s?.lastError ? (
         <Text size="xs" tone="danger">
-          {s.lastError}
+          {clip(s.lastError, 220)}
         </Text>
       ) : null}
 
-      <Tabs label="Message filter" defaultValue={TAB_ALL} onChange={(value) => set(filter, value)}>
+      <Tabs label="Message filter" value={tab} onChange={(value) => set(filter, value)}>
         <Tab value={TAB_ALL} label={`Messages (${all.length})`} />
         <Tab value={TAB_OK} label={`Delivered (${delivered})`} />
         <Tab value={TAB_BAD} label={`Failed (${failed})`} />
@@ -209,8 +249,24 @@ export default function Panel() {
 
       {shown.length === 0 ? (
         <EmptyState
-          title={q ? 'No matches' : 'No messages yet'}
-          description={q ? 'Try another keyword.' : 'Mention the bot in WeCom and the message appears here.'}
+          title={
+            q
+              ? 'No matches'
+              : tab === TAB_BAD
+                ? 'No failed messages'
+                : tab === TAB_OK
+                  ? 'No delivered messages'
+                  : 'No messages yet'
+          }
+          description={
+            q
+              ? 'Try another keyword.'
+              : tab === TAB_BAD
+                ? 'Messages that failed to reach the bot appear here.'
+                : tab === TAB_OK
+                  ? 'Messages handed off to the bot appear here.'
+                  : 'Mention the bot in WeCom and the message appears here.'
+          }
           icon="bot"
         />
       ) : (
@@ -219,7 +275,7 @@ export default function Panel() {
             <ListItem
               key={item.id}
               icon={item.state === 'delivered' ? 'check' : item.state === 'failed' ? 'warning' : 'refresh'}
-              title={item.summary || '(empty message)'}
+              title={clip(item.summary, 120) || '(empty message)'}
               description={metaOf(item)}
             />
           ))}
