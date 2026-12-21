@@ -22,6 +22,25 @@ export type WecomStatus = {
   lastFailureAt: number
   lastFailureMsgId: string
   lastMediaError: string
+  /** config.json 读取失败信息（无则空） */
+  configError: string
+}
+
+export type WecomMessageEntry = {
+  id: string
+  msgId: string
+  at: number
+  updatedAt: number
+  chatId: string
+  where: string
+  who: string
+  msgtype: string
+  summary: string
+  parts: string
+  state: 'processing' | 'delivered' | 'failed' | 'retried'
+  note: string
+  bot: string
+  mediaErrors: string[]
 }
 
 export type WecomFailedEntry = {
@@ -54,6 +73,8 @@ declare module 'orca' {
     'wecom.status': { output: WecomStatus }
     /** Recent handoffs to the bot */
     'wecom.dispatched': { output: { dispatched: WecomDispatched[] } }
+    /** Inbound message ledger with processing state */
+    'wecom.messages': { output: { messages: WecomMessageEntry[] } }
     /** Clear the visible message log (does not affect the bot) */
     'wecom.clear': { output: { ok: boolean } }
     /** Reconnect the long connection and re-resolve the dispatcher terminal */
@@ -61,12 +82,18 @@ declare module 'orca' {
     /** Failed message queue (persisted for replay) */
     'wecom.failed': { output: { failed: WecomFailedEntry[] } }
     /** Retry failed queue: re-fetch media and re-dispatch handoff */
-    'wecom.retryFailed': { output: { ok: boolean; total: number; succeeded: number; failed: number; remaining: number } }
+    'wecom.retryFailed': {
+      output: { ok: boolean; total: number; succeeded: number; failed: number; remaining: number; error?: string }
+    }
     /** Redacted diagnostics snapshot for support */
     'wecom.diagnostics': { output: Record<string, unknown> }
   }
   interface PluginPanelEvents {
-    /** Pushed whenever connection state or the dispatch log changes */
-    'wecom.changed': { status: WecomStatus; dispatched: WecomDispatched[] }
+    /** Pushed whenever connection state or the dispatch/message log changes */
+    'wecom.changed': {
+      status: WecomStatus
+      dispatched: WecomDispatched[]
+      messages?: WecomMessageEntry[]
+    }
   }
 }

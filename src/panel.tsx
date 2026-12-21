@@ -22,10 +22,10 @@ import {
   Text,
   type PanelContext,
 } from 'orca'
-import type { WecomDispatched, WecomStatus } from './protocol'
+import type { WecomMessageEntry, WecomStatus } from './protocol'
 
 const status = atom<WecomStatus | null>(null)
-const log = atom<WecomDispatched[]>([])
+const messages = atom<WecomMessageEntry[]>([])
 const filter = atom('all')
 const query = atom('')
 const busy = atom(false)
@@ -46,26 +46,27 @@ function ago(at: number): string {
   return `${Math.round(hours / 24)}d ago`
 }
 
-function metaOf(item: WecomDispatched): string {
-  const state = item.ok ? 'delivered' : 'failed'
-  return `${item.where} · ${item.who} · ${state} · ${ago(item.at)} · ${item.note}`
+function metaOf(item: WecomMessageEntry): string {
+  return `${item.where} · ${item.who} · ${item.state} · ${ago(item.updatedAt || item.at)} · ${item.parts || item.msgtype} · ${item.note}`
 }
 
-function inTab(item: WecomDispatched, tab: string): boolean {
-  if (tab === TAB_OK) return item.ok
-  if (tab === TAB_BAD) return !item.ok
+function inTab(item: WecomMessageEntry, tab: string): boolean {
+  if (tab === TAB_OK) return item.state === 'delivered'
+  if (tab === TAB_BAD) return item.state === 'failed'
   return true
 }
 
-function matched(item: WecomDispatched, text: string): boolean {
+function matched(item: WecomMessageEntry, text: string): boolean {
   if (!text) return true
-  return `${item.who} ${item.where} ${item.summary} ${item.note}`.toLowerCase().includes(text.toLowerCase())
+  return `${item.who} ${item.where} ${item.summary} ${item.note} ${item.parts}`
+    .toLowerCase()
+    .includes(text.toLowerCase())
 }
 
 function refresh(): void {
   void plugin.request('wecom.status').then((s) => set(status, s))
-  void plugin.request('wecom.dispatched').then((r) => {
-    set(log, r.dispatched)
+  void plugin.request('wecom.messages').then((r) => {
+    set(messages, r.messages)
     set(refreshedAt, Date.now())
   })
 }
@@ -75,7 +76,7 @@ function clearLog(): void {
   void plugin
     .request('wecom.clear')
     .then(() => {
-      set(log, [])
+      set(messages, [])
       set(hint, 'Log cleared')
     })
     .catch((e: unknown) => set(hint, `Clear failed: ${e instanceof Error ? e.message : String(e)}`))
@@ -113,7 +114,7 @@ export function setup(ctx: PanelContext): void {
   ctx.subscriptions.push(
     plugin.on('wecom.changed', (payload) => {
       set(status, payload.status)
-      set(log, payload.dispatched)
+      if (Array.isArray(payload.messages)) set(messages, payload.messages)
       set(refreshedAt, Date.now())
     })
   )
@@ -121,15 +122,15 @@ export function setup(ctx: PanelContext): void {
 
 export default function Panel() {
   const s = read(status)
-  const all = read(log)
+  const all = read(messages)
   const tab = read(filter)
   const q = read(query)
   const working = read(busy)
   const note = read(hint)
   const at = read(refreshedAt)
 
-  const delivered = all.filter((x) => x.ok).length
-  const failed = all.length - delivered
+  const delivered = all.filter((x) => x.state === 'delivered').length
+  const failed = all.filter((x) => x.state === 'failed').length
   const shown = all.filter((x) => inTab(x, tab) && matched(x, q))
 
   return (
@@ -178,6 +179,11 @@ export default function Panel() {
         </Text>
       ) : null}
 
+      {s?.configError ? (
+        <Text size="xs" tone="warning">
+          config error · {s.configError}
+        </Text>
+      ) : null}
       {s?.lastError ? (
         <Text size="xs" tone="danger">
           {s.lastError}
@@ -185,7 +191,7 @@ export default function Panel() {
       ) : null}
 
       <Tabs label="Message filter" defaultValue={TAB_ALL} onChange={(value) => set(filter, value)}>
-        <Tab value={TAB_ALL} label={`All (${all.length})`} />
+        <Tab value={TAB_ALL} label={`Messages (${all.length})`} />
         <Tab value={TAB_OK} label={`Delivered (${delivered})`} />
         <Tab value={TAB_BAD} label={`Failed (${failed})`} />
       </Tabs>
@@ -212,7 +218,7 @@ export default function Panel() {
           {shown.map((item) => (
             <ListItem
               key={item.id}
-              icon={item.ok ? 'check' : 'warning'}
+              icon={item.state === 'delivered' ? 'check' : item.state === 'failed' ? 'warning' : 'refresh'}
               title={item.summary || '(empty message)'}
               description={metaOf(item)}
             />
