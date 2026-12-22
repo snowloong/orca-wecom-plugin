@@ -1,9 +1,9 @@
 import { assert, test } from 'orca/testing'
 import {
-  chooseDefaultReplyTarget,
   parseParts,
   parseShellExport,
   pickRouteBot,
+  replyTargets,
   resolveReplyTarget,
   sanitizeFileName,
   sniffExt,
@@ -75,17 +75,18 @@ test('parses shell exports, ignoring comments and stripping quotes', () => {
 
 test('resolves reply target path or plugin key', () => {
   assert.equal(resolveReplyTarget('/tmp/plugin', '/home/u'), '/tmp/plugin')
-  assert.equal(resolveReplyTarget('~/Documents/orca-wecom', '/home/u'), '/home/u/Documents/orca-wecom')
-  assert.equal(resolveReplyTarget('Documents/orca-wecom', '/home/u'), '/home/u/Documents/orca-wecom')
+  assert.equal(resolveReplyTarget('~/plugins/orca-wecom', '/home/u'), '/home/u/plugins/orca-wecom')
+  assert.equal(resolveReplyTarget('plugins/orca-wecom', '/home/u'), '/home/u/plugins/orca-wecom')
   assert.equal(resolveReplyTarget('./plugin', '/home/u'), '/home/u/plugin')
   assert.equal(resolveReplyTarget('snowloong.wecom-bridge', '/home/u'), 'snowloong.wecom-bridge')
-  assert.equal(resolveReplyTarget('  ', '/home/u'), '/home/u/Documents/orca-wecom')
+  assert.equal(resolveReplyTarget('  ', '/home/u'), '')
 })
 
-test('resolves workspace fallback and default reply target', () => {
+test('resolves workspace fallback and reply target candidates', () => {
   assert.equal(workspaceIdFromWorktree('id:ws-1::/Users/a/b'), 'ws-1::/Users/a/b')
   assert.equal(workspaceIdFromWorktree('  id:ws-2  '), 'ws-2')
   assert.equal(workspaceIdFromWorktree(''), '')
-  assert.equal(chooseDefaultReplyTarget(true, '/home/u'), '/home/u/Documents/orca-wecom')
-  assert.equal(chooseDefaultReplyTarget(false, '/home/u'), 'snowloong.wecom-bridge')
+  assert.deepEqual(replyTargets(''), ['snowloong.wecom-bridge', 'local.wecom-bridge'])
+  assert.deepEqual(replyTargets('/tmp/plugin'), ['/tmp/plugin', 'snowloong.wecom-bridge', 'local.wecom-bridge'])
+  assert.deepEqual(replyTargets('local.wecom-bridge'), ['local.wecom-bridge', 'snowloong.wecom-bridge'])
 })

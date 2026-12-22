@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.9.3** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.9.4** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds the WeCom (企业微信) API-mode long connection (WebSocket) and hands every inbound message to an Orca Bot. The bot works in its own Orca chat and replies in the original WeCom conversation.
 
@@ -52,7 +52,7 @@ Key properties:
 - **Orca CLI** `orca` executable on the host, plus `wecom-cli` installed and authorized if you use the fallback reply path, and `python3` for the recommended `wecom.reply` command.
 - **Config file** at `~/.wecom-bridge/config.json` (see below). The worker logs `configError` in the panel when it is missing or unreadable.
 
-Tested on macOS (Apple Silicon). Other hosts may need `orca` / `wecom-cli` in `PATH` and an explicit `orcaPluginDir` / `orcaWorktree`.
+Tested on macOS (Apple Silicon). Other hosts may need `orca` / `wecom-cli` in `PATH`; `orcaWorktree` is optional (focused-workspace fallback) and `orcaPluginDir` is optional (plugin-key fallback).
 
 ---
 
@@ -77,7 +77,7 @@ This plugin runs code (`trusted-worker`) and asks for the following capabilities
 
 The first CLI attempt exits with code `3` (`approval_required`) and prints the exact `--approve <fingerprint>` command; run it or approve in Orca's Settings → Plugins UI. Only approve code you trust.
 
-For a **marketplace-installed** plugin no manual `orcaPluginDir` is required for this repository: when `orcaPluginDir` is omitted, the worker uses `~/Documents/orca-wecom` if a dev checkout exists there, otherwise it automatically falls back to the official plugin key `snowloong.wecom-bridge` (check `orca plugin list --json`). Set `orcaPluginDir` explicitly for a fork/other publisher or a dev checkout in another folder (see §4.2).
+For a **marketplace-installed** plugin no manual `orcaPluginDir` is required: when `orcaPluginDir` is omitted, the bot's reply command automatically tries the official plugin key `snowloong.wecom-bridge` and then the dev-load key `local.wecom-bridge`. No local directory is assumed. Set `orcaPluginDir` explicitly for a fork/other publisher (check `orca plugin list --json`) or a custom plugin key (see §4.2).
 
 ### 3.2 Development / local folder install
 
@@ -90,7 +90,7 @@ orca plugin test . --json
 orca plugin dev load . --json
 ```
 
-A folder loaded with `dev load` gets the plugin key `local.wecom-bridge` and `~/.wecom-bridge/config.json` can omit `orcaPluginDir` when the checkout is at `~/Documents/orca-wecom` (the default reply target path).
+A folder loaded with `dev load` gets the plugin key `local.wecom-bridge`; `~/.wecom-bridge/config.json` does not need `orcaPluginDir` — the reply command falls back to `local.wecom-bridge` regardless of where the checkout lives.
 
 Reload after code changes:
 
@@ -126,7 +126,6 @@ Create `~/.wecom-bridge/config.json` (the folder is readable by your user; the p
 {
   "orcaBot": "wecom-bot",
   "orcaWorktree": "id:<workspace-id>::<workspace-path>",
-  "orcaPluginDir": "snowloong.wecom-bridge",
   "orcaRoutes": [
     { "chatId": "<group-chat-id>", "bot": "some-bot" },
     { "userId": "<user-userid>", "bot": "some-bot" }
@@ -138,10 +137,10 @@ Create `~/.wecom-bridge/config.json` (the folder is readable by your user; the p
 | --- | --- | --- |
 | `orcaBot` | Yes | Default Orca Bot name used when no route matches. If omitted the legacy default `Task-PRD-Wecom_bot` is used. |
 | `orcaWorktree` | No | Workspace handle in the form `id:<workspace-id>::<workspace-path>`. The worker strips the leading `id:` and creates/reuses a dispatcher terminal in that Orca workspace. When omitted or empty it falls back to the currently focused Orca workspace (`workspace.readContext`); set it explicitly on headless hosts or to target another workspace. A wrong value still ends in `派发终端不可用`. |
-| `orcaPluginDir` | No | Target used by the bot's `wecom.reply` command. Accepts an absolute path, a `~/...` path, a path relative to HOME, or a **plugin key** (`snowloong.wecom-bridge` for a marketplace install, `local.wecom-bridge` for a dev load). When omitted the worker uses `~/Documents/orca-wecom` if it contains a dev checkout, otherwise falls back to `snowloong.wecom-bridge`. |
+| `orcaPluginDir` | No | Optional override for the bot's `wecom.reply` target. Accepts a **plugin key** (for example `snowloong.wecom-bridge` for marketplace or `local.wecom-bridge` for a dev load), an absolute path, a `~/...` path, or a path relative to HOME. When omitted, the reply command tries the official key `snowloong.wecom-bridge` and then `local.wecom-bridge`; set it only for forks/other publishers or custom plugin keys. |
 | `orcaRoutes` | No | Per-chat route overrides. Each entry needs `bot` and either `chatId` (group chat) or `userId` (direct chat); first matching `chatId`, then `userId`, wins. Falls back to `orcaBot`. |
 
-> **Marketplace installs:** in most cases you can omit `orcaPluginDir` — the worker passes its target to `orca plugin dev request <target> wecom.reply --data <json> --json`, which accepts either a dev folder or a plugin key, and automatically falls back to `snowloong.wecom-bridge` when no local checkout exists at `~/Documents/orca-wecom`. Override it only if you installed under another publisher/fork (for example `<owner>.wecom-bridge`) or keep the dev checkout elsewhere.
+> **Marketplace installs:** usually you can omit `orcaPluginDir`. The generated reply command tries each candidate with `orca plugin dev request <target> wecom.reply --data <json> --json` (which accepts a dev folder or a plugin key): optional configured target → `snowloong.wecom-bridge` → `local.wecom-bridge`. Override it only if you installed under another publisher/fork (for example `<owner>.wecom-bridge`).
 
 ### 4.3 Check that it works
 
@@ -186,10 +185,10 @@ The worker sends a `handoff` with `chatId`, sender (`who`), `msgId`, the parsed 
 - **A (recommended)**: write the final Markdown to `~/.wecom-bridge/replies/<msgId>.md`, then run the provided Python one-liner that calls:
 
   ```sh
-  orca plugin dev request <orcaPluginDir> wecom.reply --data '<json>' --json
+  orca plugin dev request <target> wecom.reply --data '<json>' --json
   ```
 
-  with `{"chatId": "...", "msgId": "...", "content": "..."}`. This finishes the active WeCom stream for that `msgId` with the reply content. If the stream is already gone, `wecom.reply` falls back to sending a normal message via `wecom-cli`.
+  with `{"chatId": "...", "msgId": "...", "content": "..."}`; `<target>` is the optional configured `orcaPluginDir`, then `snowloong.wecom-bridge`, then `local.wecom-bridge`. This finishes the active WeCom stream for that `msgId` with the reply content. If the stream is already gone, `wecom.reply` falls back to sending a normal message via `wecom-cli`.
 - **B (fallback)**: send a normal WeCom message directly:
 
   ```sh
@@ -292,7 +291,7 @@ If the streaming card is still active, `via` is `"stream"`; otherwise the worker
 | `Authentication failed` / `disconnected` / offline | Wrong or expired bot secret, network blocked, or another client opened the same Bot ID (new connection kicks the old one). | Verify credentials; close duplicate connections; click Reconnect in the panel or `wecom.reconnect`. |
 | Message row shows `failed` after `handoff 被拒绝` | Bot name does not exist / `orca orchestration` refused the sender terminal. | Check the Note in the panel, `orcaRoutes`/`orcaBot`, and dispatcher terminal health; use Retry after fixing. |
 | Media failure note / failed queue grows | Download/decryption error, network issue, URL missing, or > 200 MB file. | Retry from the panel after network recovers; ask sender to resend if URL expired; check `last media error`. |
-| Handoff succeeded, reply missing | Bot did not reply, or its reply command failed (fork installed under another key, wrong `orcaPluginDir`, missing `wecom-cli`/`python3`). | Check the bot chat; verify the plugin key in `orca plugin list --json` and override `orcaPluginDir` if needed; check `orca plugin logs`; ensure `wecom-cli` is authorized. |
+| Handoff succeeded, reply missing | Bot did not reply, or its reply command failed (fork installed under another key, wrong `orcaPluginDir`, missing `python3`/`orca`, or fallback `wecom-cli` missing). | Check the bot chat; run `orca plugin list --json` to verify the plugin key and override `orcaPluginDir` if it is not `snowloong.wecom-bridge`/`local.wecom-bridge`; check `orca plugin logs`; ensure `wecom-cli` is authorized. |
 | Stream card stays until timeout | Bot replied via `wecom-cli` instead of `wecom.reply`, or took > 8 minutes. | Use the recommended `wecom.reply` path in the handoff body; after 8 min the worker ends the card with a timeout note and bot replies still arrive as normal messages. |
 | Panel shows `queued > 0` for long time | Bot handoff slow (`orca orchestration send` up to 90 s timeout) or media download retries; per-chat FIFO waits for earlier message in same chat. | Wait for current handoff; check bot availability; up to 3 chats process concurrently. |
 | `Retry failed: retry already in progress` | Another panel/CLI invocation started retry. | Wait for the current run and retry; it is mutex-guarded. |

@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.9.3** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.9.4** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给 Orca 里的 Bot。Bot 在自己的 Orca 会话里处理消息，并在原企业微信会话里回复。
 
@@ -52,7 +52,7 @@ Orca Bot（例如 wecom-bot）在自己的会话中处理消息
 - **Orca CLI**（`orca` 可执行文件）；如果使用备用回复路径，还需要安装并授权 **`wecom-cli`**；推荐回复路径需要 **`python3`**。
 - **配置文件** `~/.wecom-bridge/config.json`（见下文）。文件缺失或不可读时，面板会显示 `config error`。
 
-本机主要在 macOS（Apple Silicon）验证；其他系统请确保 `orca` / `wecom-cli` 在 `PATH` 中，并显式配置 `orcaPluginDir` / `orcaWorktree`。
+本机主要在 macOS（Apple Silicon）验证；其他系统请确保 `orca` / `wecom-cli` 在 `PATH` 中；`orcaWorktree`（默认当前聚焦工作区）和 `orcaPluginDir`（默认尝试插件 key）均为可选。
 
 ---
 
@@ -77,7 +77,7 @@ orca plugin install snowloong/orca-wecom-plugin --json
 
 第一次执行 CLI 安装会返回退出码 `3`（`approval_required`），并打印带有 `--approve <指纹>` 的完整命令；你也可以在 Orca 的设置 → 插件界面审批。只审批你信任的代码。
 
-**插件市场安装后通常不需要手动配置 `orcaPluginDir`**：未配置时，如果 `~/Documents/orca-wecom` 存在开发副本就用该路径，否则自动回退到本仓库的官方插件 key **`snowloong.wecom-bridge`**（以 `orca plugin list --json` 为准）。只有在 fork/其他发布者安装，或开发副本放在其他目录时才需要显式设置 `orcaPluginDir`（见 §4.2）。
+**插件市场安装后不需要手动配置 `orcaPluginDir`**：未配置时，Bot 的回复命令会依次自动尝试官方插件 key **`snowloong.wecom-bridge`** 和开发加载 key **`local.wecom-bridge`**，不依赖任何本地目录。只有在 fork/其他发布者安装，或使用自定义插件 key 时才需要显式设置 `orcaPluginDir`（见 §4.2）。
 
 ### 3.2 开发模式 / 本地目录安装
 
@@ -90,7 +90,7 @@ orca plugin test . --json
 orca plugin dev load . --json
 ```
 
-通过 `dev load` 加载的目录插件 key 是 `local.wecom-bridge`。如果仓库就在默认路径 `~/Documents/orca-wecom`，配置里可以省略 `orcaPluginDir`。
+通过 `dev load` 加载的目录插件 key 是 `local.wecom-bridge`；配置里无需设置 `orcaPluginDir`，回复命令会自动回退到 `local.wecom-bridge`，与仓库放在哪个目录无关。
 
 修改代码后重新加载：
 
@@ -126,7 +126,6 @@ export WECOM_BOT_SECRET="your-bot-secret"
 {
   "orcaBot": "wecom-bot",
   "orcaWorktree": "id:<workspace-id>::<workspace-path>",
-  "orcaPluginDir": "snowloong.wecom-bridge",
   "orcaRoutes": [
     { "chatId": "<群聊 chatid>", "bot": "some-bot" },
     { "userId": "<单聊 userid>", "bot": "some-bot" }
@@ -138,10 +137,10 @@ export WECOM_BOT_SECRET="your-bot-secret"
 | --- | --- | --- |
 | `orcaBot` | 是 | 没有命中路由时使用的默认 Orca Bot 名。省略时使用历史默认值 `Task-PRD-Wecom_bot`。 |
 | `orcaWorktree` | 否 | 工作区标识，格式 `id:<workspace-id>::<workspace-path>`。worker 会去掉开头的 `id:`，在该 Orca 工作区创建/复用派发终端。省略或为空时自动回退到当前聚焦的 Orca 工作区（`workspace.readContext`）；无界面主机或想指定其他工作区时请显式填写。填错会显示 `派发终端不可用`。 |
-| `orcaPluginDir` | 否 | Bot 执行 `wecom.reply` 时调用的目标。可填绝对路径、`~/...`、相对 HOME 的路径，或**插件 key**（市场安装 `snowloong.wecom-bridge`，开发加载 `local.wecom-bridge`）。省略时若 `~/Documents/orca-wecom` 有开发副本则用该目录，否则自动回退到 `snowloong.wecom-bridge`。 |
+| `orcaPluginDir` | 否 | 可选的 `wecom.reply` 目标覆盖。可填**插件 key**（市场安装 `snowloong.wecom-bridge`，开发加载 `local.wecom-bridge`）、绝对路径、`~/...` 或相对 HOME 的路径。省略时回复命令会依次尝试官方 key `snowloong.wecom-bridge` 和 `local.wecom-bridge`；只有 fork/其他发布者或自定义插件 key 才需设置。 |
 | `orcaRoutes` | 否 | 按会话覆盖 Bot。每项需要 `bot`，以及 `chatId`（群聊）或 `userId`（单聊）；先匹配 `chatId`，再匹配 `userId`，否则回退 `orcaBot`。 |
 
-> **插件市场安装特别说明**：大多数情况可以省略 `orcaPluginDir` —— worker 会把目标传给 `orca plugin dev request <目标> wecom.reply --data <json> --json`（该命令同时接受开发目录和插件 key）；当 `~/Documents/orca-wecom` 不存在本地开发副本时，自动回退到 `snowloong.wecom-bridge`。只有安装到其他发布者/fork（例如 `<owner>.wecom-bridge`）或开发副本放在其他目录时才需手动覆盖。
+> **插件市场安装特别说明**：通常可以省略 `orcaPluginDir`。生成的回复命令会用 `orca plugin dev request <目标> wecom.reply --data <json> --json`（同时接受开发目录和插件 key）依次尝试：显式配置目标 → `snowloong.wecom-bridge` → `local.wecom-bridge`。只有安装到其他发布者/fork（例如 `<owner>.wecom-bridge`）时才需手动覆盖。
 
 ### 4.3 验证是否工作
 
@@ -186,10 +185,10 @@ worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析�
 - **A（推荐）**：把最终 Markdown 写入 `~/.wecom-bridge/replies/<msgId>.md`，然后执行消息里给的 Python 一行命令，等价于：
 
   ```sh
-  orca plugin dev request <orcaPluginDir> wecom.reply --data '<json>' --json
+  orca plugin dev request <目标> wecom.reply --data '<json>' --json
   ```
 
-  JSON 为 `{"chatId": "...", "msgId": "...", "content": "..."}`。这会用回复内容结束该 `msgId` 对应的企业微信流式卡片。如果流式卡片已经结束/不存在，`wecom.reply` 会自动回退为通过 `wecom-cli` 发送普通消息。
+  JSON 为 `{"chatId": "...", "msgId": "...", "content": "..."}`；`<目标>` 依次为可选的 `orcaPluginDir`、`snowloong.wecom-bridge`、`local.wecom-bridge`。这会用回复内容结束该 `msgId` 对应的企业微信流式卡片。如果流式卡片已经结束/不存在，`wecom.reply` 会自动回退为通过 `wecom-cli` 发送普通消息。
 - **B（备用）**：直接发普通消息：
 
   ```sh
@@ -292,7 +291,7 @@ orca plugin dev request snowloong.wecom-bridge wecom.reply \
 | `Authentication failed` / `disconnected` / offline | Bot Secret 错误或过期、网络不可达，或同一 Bot ID 在别处连接被踢下线。 | 校验凭据；关闭重复连接；在面板点重连或调用 `wecom.reconnect`。 |
 | 消息显示 `failed` 且备注 `handoff 被拒绝` | Bot 名不存在，或 `orca orchestration` 拒绝派发终端。 | 检查面板备注、`orcaRoutes`/`orcaBot`、派发终端状态；修正后点重试。 |
 | 媒体失败备注 / 失败队列增长 | 下载/解密失败、网络问题、url 缺失或文件超过 200 MB。 | 网络恢复后在面板重试；url 过期请发送人重发；查看 `last media error`。 |
-| 派发成功但没收到回复 | Bot 没回复，或其回复命令失败（fork 安装的插件 key 不同、`orcaPluginDir` 配置错误、缺 `wecom-cli`/`python3`）。 | 查看 Bot 会话；用 `orca plugin list --json` 确认插件 key，必要时覆盖 `orcaPluginDir`；看 `orca plugin logs`；确认 `wecom-cli` 已授权。 |
+| 派发成功但没收到回复 | Bot 没回复，或其回复命令失败（fork 插件 key 不同、`orcaPluginDir` 配置错误、缺 `python3`/`orca`，或备用 `wecom-cli` 缺失）。 | 查看 Bot 会话；用 `orca plugin list --json` 确认插件 key，若不是 `snowloong.wecom-bridge`/`local.wecom-bridge` 则覆盖 `orcaPluginDir`；看 `orca plugin logs`；确认 `wecom-cli` 已授权。 |
 | 流式卡片很久才结束 | Bot 没用 `wecom.reply` 而走了 `wecom-cli`，或处理超过 8 分钟。 | 按 handoff 文本推荐路径调用 `wecom.reply`；超时后 worker 会结束卡片并说明，Bot 后续回复仍会作为普通消息到达。 |
 | 面板长时间 `queued > 0` | Bot handoff 慢（`orca orchestration send` 最长 90 秒超时）或媒体下载重试；同会话 FIFO 在等前一条消息。 | 等待当前派发；检查 Bot 是否可用；最多 3 个会话并发处理。 |
 | `Retry failed: retry already in progress` | 另一个面板/CLI 正在执行重试。 | 等待当前重试结束；该操作有互斥保护。 |
