@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.12.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.13.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds the WeCom (企业微信) API-mode long connection (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 
@@ -36,11 +36,11 @@ Key properties:
 - **One long connection**: this worker is the only holder of the API-mode bot connection.
 - **Target-agnostic handoff**: `orcaTarget` accepts a Bot (`bot:<name>`), a worker (`dispatch:<id>` / `worker:<id>`), a coordinator Run (`run:<id>`), a chat agent (`orca_session_id:<id>` / `session:<id>`), a terminal agent (`term_<handle>` / `terminal:<handle>`), or `default-agent` (resolves the most active open agent in the dispatcher workspace at handoff time).
 - **Inbound parsing**: text, image, mixed (ordered text/image/file/video), file, video, voice transcript.
-- **Media handling**: downloads and decrypts via the SDK (`url + aeskey`, 3 attempts with backoff, no ambiguous cache fallback), 200 MB cap, filename sanitization, signature-based extension sniffing, `0600` files in `0700` directories.
+- **Media handling**: downloads and decrypts via the built-in WeCom client (`url + aeskey`, 3 attempts with backoff, no ambiguous cache fallback), 200 MB cap, filename sanitization, signature-based extension sniffing, `0600` files in `0700` directories.
 - **Durability**: persistent `msgid` dedupe (24 h) marked after processing; failed-message queue (last 50 raw frames, spills to `~/.wecom-bridge/failed/` when > 200 KB) restored on restart; message ledger persisted in Orca plugin storage; interrupted `processing` rows are closed as failed on restart.
 - **Ordering & streaming**: per-chat FIFO, up to 3 chats concurrently; each inbound message owns its own streaming card keyed by `msgId` (no cross-message overwrite); stream starts immediately on receipt; 8-minute per-stream timeout; start failures clear timers.
 - **Retry / recovery**: panel retry re-fetches media and re-dispatches failed messages (`[重试补发]` prefix when the original handoff already succeeded); reconnect rebuilds the connection and dispatcher terminal; mutex-guarded.
-- **Security**: SDK debug payloads are dropped, never logged (message text, media URLs, `aeskey` stay out of plugin logs); reply commands pass `chatId` / `msgId` / paths as hex-encoded arguments; each message has its own reply file; no shared `/tmp/reply.md`.
+- **Security**: raw WebSocket frames are never logged (message text, media URLs, `aeskey` stay out of plugin logs); reply commands pass `chatId` / `msgId` / paths as hex-encoded arguments; each message has its own reply file; no shared `/tmp/reply.md`.
 - **Observability**: `wecom.status` / `wecom.changed` report connection + route + queue health; status bar switches to warning tone when failures are queued; `wecom.diagnostics` returns a redacted support snapshot.
 
 ---
@@ -363,7 +363,7 @@ If the streaming card is still active, `via` is `"stream"`; otherwise the worker
 | Stream card stays until timeout | Bot replied via `wecom-cli` instead of `wecom.reply`, or took > 8 minutes. | Use the recommended `wecom.reply` path in the handoff body; after 8 min the worker ends the card with a timeout note and bot replies still arrive as normal messages. |
 | Panel shows `queued > 0` for long time | Bot handoff slow (`orca orchestration send` up to 90 s timeout) or media download retries; per-chat FIFO waits for earlier message in same chat. | Wait for current handoff; check bot availability; up to 3 chats process concurrently. |
 | `Retry failed: retry already in progress` | Another panel/CLI invocation started retry. | Wait for the current run and retry; it is mutex-guarded. |
-| `plugin logs` shows no raw message content | Expected: SDK debug payloads and tokens are suppressed. | Use panel ledger / `wecom.diagnostics` (redacted) for support. |
+| `plugin logs` shows no raw message content | Expected: raw frames and tokens are never logged. | Use panel ledger / `wecom.diagnostics` (redacted) for support. |
 | After Clear, Failed tab is empty but retry count remains | Clear intentionally keeps failed retry queue. | Retry to re-attempt; or leave queue for later. |
 
 Useful diagnostics:
@@ -379,7 +379,7 @@ orca plugin dev request <plugin-key-or-dir> wecom.diagnostics --json
 
 ## 7. Security, privacy and data locations
 
-- **Secrets**: `WECOM_BOT_ID` / `WECOM_BOT_SECRET` are read from env or `~/.zshenv`; never printed to logs by the plugin. The SDK uses a redacting logger that drops debug frames (`aeskey` / media URLs / message text are not written to plugin logs).
+- **Secrets**: `WECOM_BOT_ID` / `WECOM_BOT_SECRET` are read from env or `~/.zshenv`; never printed to logs by the plugin. The built-in client never logs raw frames or credentials (`aeskey` / media URLs / message text are not written to plugin logs).
 - **Files and permissions**: downloaded media are written with mode `0600` inside `0700` directories under `<dataDir>/inbox/<msgId>/`; reply files live in `<dataDir>/replies/`; failed-queue spill files use `0600` in `0700` `<dataDir>/failed/`. `dataDir` defaults to `~/.wecom-bridge` (override with `WECOM_BRIDGE_DIR` or config `dataDir`).
 - **Retention**: inbox/replies older than `inboxRetentionDays` (default 7) are pruned on startup; failed queue holds at most 50 entries; ledger holds at most 50 messages; dispatched history 20; dedupe 24 h.
 - **Stored content**: raw inbound frames may be stored in the failed queue (Orca storage or the spill file) to allow retry, including message text and media metadata. Clear/retry or remove `~/.wecom-bridge/failed/` and reset the plugin storage if you need to purge immediately. Do not blindly delete `~/.wecom-bridge` if other tools on the machine keep unrelated files there.
@@ -396,7 +396,7 @@ Repository layout:
 - `src/worker.ts` — long connection, message parsing/rendering, media download, queue, failed queue, dedupe, streaming, Orca host handlers.
 - `src/panel.tsx` — Orca sidebar panel UI.
 - `src/protocol.ts` — shared request/event typings.
-- `src/vendor/aibot.mjs` — vendored WeCom AI Bot SDK.
+- `src/wecom-client.ts` — minimal built-in WeCom long-connection client (auth, heartbeat, reconnect, stream reply acks, media decrypt) with its own tests in `src/wecom-client.test.ts`.
 - `src/worker.test.ts` / `src/panel.test.tsx` — tests run by `orca plugin test`.
 - `src/panel.check.ts` — panel check scenarios for `orca plugin check`.
 

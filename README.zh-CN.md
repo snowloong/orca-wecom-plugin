@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.12.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.13.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
 
@@ -36,11 +36,11 @@ Orca 目标（Bot / worker / agent）处理消息
 - **独占长连接**：同一 Bot ID 的长连接由本 worker 持有，不要同时跑两个连接（新连接会把旧连接踢下线）。
 - **目标不限于 Bot**：`orcaTarget` 支持 Bot（`bot:<名字>`）、worker（`dispatch:<id>` / `worker:<id>`）、Run 协调者（`run:<id>`）、聊天 agent（`orca_session_id:<id>` / `session:<id>`）、终端 agent（`term_<handle>` / `terminal:<handle>`），以及 `default-agent`（派发时自动解析当前工作区里最活跃的在线 agent）。
 - **消息解析**：文本、图片、图文混排（按 wire order 保留文本/图片/文件/视频）、文件、视频、语音（使用企业微信提供的语音转文字内容）。
-- **媒体处理**：通过 SDK 使用 `url + aeskey` 下载并解密（3 次退避重试，不再有歧义的本地缓存兜底），单文件上限 200 MB，文件名清理、按文件签名嗅探扩展名，文件权限 `0600`、目录权限 `0700`。
+- **媒体处理**：通过内置企业微信客户端使用 `url + aeskey` 下载并解密（3 次退避重试，不再有歧义的本地缓存兜底），单文件上限 200 MB，文件名清理、按文件签名嗅探扩展名，文件权限 `0600`、目录权限 `0700`。
 - **持久化与去重**：处理完成后记录 `msgid` 去重（24 小时）；失败消息队列（最多 50 条原始帧，超过 200 KB 溢写到 `~/.wecom-bridge/failed/`）重启后恢复；消息账本持久化在 Orca 插件存储；上次进程中断遗留的 `processing` 消息会在启动时标记为失败/中断。
 - **顺序与流式**：同一会话 FIFO 串行，最多 3 个会话并发；每条入站消息拥有独立的流式卡片（按 `msgId` 隔离，互不覆盖）；收到消息立即开启流式回执，单流 8 分钟超时；启动流失败会清理定时器。
 - **重试与恢复**：面板上的失败重试会重新下载媒体并重发失败消息（原本已经派发成功、仅媒体失败的会加 `[重试补发]` 前缀）；重连会重建长连接并刷新派发终端；重试/重连均有互斥保护。
-- **安全**：SDK 调试日志中的原始 frame（消息正文、媒体 URL、`aeskey`）不会进入插件日志；回复命令中的 `chatId` / `msgId` / 路径以十六进制编码传参；每条消息使用独立的回复文件，不再共用 `/tmp/reply.md`。
+- **安全**：原始 WebSocket frame 不会进入插件日志（消息正文、媒体 URL、`aeskey` 均不落日志）；回复命令中的 `chatId` / `msgId` / 路径以十六进制编码传参；每条消息使用独立的回复文件，不再共用 `/tmp/reply.md`。
 - **可观测性**：`wecom.status` / `wecom.changed` 返回连接、路由、队列健康度；有失败消息排队时状态栏切换为 warning；`wecom.diagnostics` 返回脱敏的支持快照。
 
 ---
@@ -363,7 +363,7 @@ orca plugin dev request snowloong.wecom-bridge wecom.reply \
 | 流式卡片很久才结束 | Bot 没用 `wecom.reply` 而走了 `wecom-cli`，或处理超过 8 分钟。 | 按 handoff 文本推荐路径调用 `wecom.reply`；超时后 worker 会结束卡片并说明，Bot 后续回复仍会作为普通消息到达。 |
 | 面板长时间 `queued > 0` | Bot handoff 慢（`orca orchestration send` 最长 90 秒超时）或媒体下载重试；同会话 FIFO 在等前一条消息。 | 等待当前派发；检查 Bot 是否可用；最多 3 个会话并发处理。 |
 | `Retry failed: retry already in progress` | 另一个面板/CLI 正在执行重试。 | 等待当前重试结束；该操作有互斥保护。 |
-| `plugin logs` 看不到消息原文 | 预期行为：SDK debug payload 与 token 已屏蔽。 | 使用面板账本或 `wecom.diagnostics`（脱敏快照）排障。 |
+| `plugin logs` 看不到消息原文 | 预期行为：原始 frame 与 token 不会被记录。 | 使用面板账本或 `wecom.diagnostics`（脱敏快照）排障。 |
 | 清空后 Failed 标签为空但仍有重试数量 | 清空刻意保留失败重试队列。 | 点重试重新处理，或保留待后续重试。 |
 
 常用诊断命令：
@@ -379,7 +379,7 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 
 ## 7. 安全、隐私与数据位置
 
-- **凭据**：`WECOM_BOT_ID` / `WECOM_BOT_SECRET` 从环境变量或 `~/.zshenv` 读取，不会写进插件日志。SDK 使用脱敏 logger，调试级原始 frame（`aeskey` / 媒体 URL / 消息正文）不会进入日志。
+- **凭据**：`WECOM_BOT_ID` / `WECOM_BOT_SECRET` 从环境变量或 `~/.zshenv` 读取，不会写进插件日志。内置客户端不会记录原始 frame 或凭据（`aeskey` / 媒体 URL / 消息正文均不进入日志）。
 - **文件与权限**：下载媒体以 `0600` 写入 `0700` 目录 `<dataDir>/inbox/<msgId>/`；回复文件位于 `<dataDir>/replies/`；失败队列溢写文件位于 `<dataDir>/failed/`（`0600` 文件、`0700` 目录）。`dataDir` 默认 `~/.wecom-bridge`，可用环境变量 `WECOM_BRIDGE_DIR` 或配置 `dataDir` 覆盖。
 - **保留期限**：inbox/replies 超过 `inboxRetentionDays`（默认 7 天）在启动时清理；失败队列最多 50 条；消息账本最多 50 条；派发历史 20 条；去重 24 小时。
 - **存储内容**：失败队列可能保存原始入站帧（Orca 插件存储或溢写文件）用于重试，其中可能包含消息正文和媒体元数据。如需立即清除，可重试/清空或手动删除 `~/.wecom-bridge/failed/` 并清除插件存储；不要盲目删除整个 `~/.wecom-bridge`，如果机器上其他工具也使用该目录。
@@ -396,7 +396,7 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 - `src/worker.ts` — 长连接、消息解析/渲染、媒体下载、队列、失败队列、去重、流式回复、Orca host handlers。
 - `src/panel.tsx` — Orca 侧边栏面板 UI。
 - `src/protocol.ts` — 面板/worker 共享请求与事件类型。
-- `src/vendor/aibot.mjs` — 内置的企业微信 AI Bot SDK。
+- `src/wecom-client.ts` — 精简内置企业微信长连接客户端（认证、心跳、重连、流式回复回执、媒体解密），测试在 `src/wecom-client.test.ts`。
 - `src/worker.test.ts` / `src/panel.test.tsx` — `orca plugin test` 测试。
 - `src/panel.check.ts` — `orca plugin check` 面板渲染场景。
 

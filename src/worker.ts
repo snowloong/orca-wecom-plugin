@@ -11,7 +11,7 @@ import { mkdir, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/p
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import AiBot, { generateReqId } from './vendor/aibot.mjs'
+import { WecomWsClient, generateReqId } from './wecom-client'
 
 type WecomFrame = {
   body?: {
@@ -92,7 +92,7 @@ type MessageEntry = {
   mediaErrors: string[]
 }
 
-type AibotClient = {
+type WecomClient = {
   connect(): void
   disconnect(): void
   on(event: string, handler: (frame: unknown) => void): void
@@ -129,7 +129,7 @@ const MESSAGES_KEY = 'messages.v1'
 const MAX_MESSAGES = 50
 const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
-export const PLUGIN_VERSION = '0.12.0'
+export const PLUGIN_VERSION = '0.13.0'
 
 type RuntimeSettings = {
   dataDir: string
@@ -370,10 +370,10 @@ function clampLog(value: unknown, max = 220): string {
 }
 
 /**
- * SDK 自带 DefaultLogger 会在 debug 级别打印收到的完整 frame（含消息正文、媒体 url / aeskey）。
- * 这里只转发高信息量的生命周期与错误摘要，不打印 payload。
+ * 长连接日志只转发高信息量的生命周期与错误摘要，不打印 payload
+ * （消息正文、媒体 url、aeskey 不进入日志）。
  */
-function createSdkLogger(orca: OrcaWorkerApi): {
+function createClientLogger(orca: OrcaWorkerApi): {
   debug(message: string, ...args: unknown[]): void
   info(message: string, ...args: unknown[]): void
   warn(message: string, ...args: unknown[]): void
@@ -387,7 +387,7 @@ function createSdkLogger(orca: OrcaWorkerApi): {
       .filter((arg) => arg instanceof Error)
       .map((arg) => clampLog(arg, 180))
       .join(' ')
-    orca.log(`[wecom-sdk:${level}] ${text}${detail ? ` · ${detail}` : ''}`)
+    orca.log(`[wecom-client:${level}] ${text}${detail ? ` · ${detail}` : ''}`)
   }
   return {
     debug: () => {},
@@ -397,7 +397,7 @@ function createSdkLogger(orca: OrcaWorkerApi): {
   }
 }
 
-/** 按企微 SDK 下载并解密媒体到 ~/.wecom-bridge/inbox/<msgId>/ */
+/** 下载并解密媒体到 <dataDir>/inbox/<msgId>/ */
 async function downloadToInbox(
   msgId: string,
   url: string | undefined,
@@ -575,7 +575,7 @@ function drainInbound(): void {
   }
 }
 
-let client: AibotClient | null = null
+let client: WecomClient | null = null
 let orcaRef: OrcaWorkerApi | null = null
 let dispatcherHandle = ''
 
@@ -1191,14 +1191,13 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
   }
   status.botId = id
 
-  let created: AibotClient | null = null
+  let created: WecomClient | null = null
   try {
-    created = new AiBot.WSClient({
+    created = new WecomWsClient({
       botId: id,
       secret: key,
-      maxReconnectAttempts: -1,
-      logger: createSdkLogger(orca),
-    }) as AibotClient
+      logger: createClientLogger(orca),
+    })
   } catch (e) {
     status.connected = false
     status.lastError = `init client failed: ${clampLog(e, 180)}`
