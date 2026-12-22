@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.16.1** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.16.2** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCom (企业微信) API-mode long connections (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 

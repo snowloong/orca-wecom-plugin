@@ -212,6 +212,7 @@
         <h2 data-i18n="botsTitle">Bot connections</h2>
         <span class="pill" id="connCountPill">0</span>
         <span class="spacer"></span>
+        <button id="btnAddManual" type="button" data-i18n-title="addManually" data-i18n-aria="addManually" aria-label="Add manually"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span data-i18n="addManually">Add manually</span></button>
         <button id="btnBotRefresh" class="ghost" data-i18n-title="refreshConnections" data-i18n-aria="refreshConnections" aria-label="Refresh connections"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
       </div>
       <div id="connList"></div>
@@ -221,9 +222,10 @@
       <div class="card-head">
         <h2 data-i18n="qrTitle">Create API-mode bot via QR</h2>
         <span class="spacer"></span>
-        <button id="btnQrStart" class="primary" data-i18n="qrGenerate">Generate QR code</button>
+        <button id="btnQrStart" class="primary" type="button"><span data-i18n="qrGenerate">Generate QR code</span></button>
       </div>
       <div class="hint" data-i18n="qrHint">Scan with WeCom to create an API-mode bot. The Secret is stored only on this machine in <code class="mono">~/.wecom-bridge/secrets.json</code> (0600) and is never displayed.</div>
+      <div id="qrCardErr" class="banner err hidden"></div>
       <div id="qrBox" class="qrbox hidden">
         <div class="qr-code" id="qrSvg"></div>
         <div class="qr-info">
@@ -248,6 +250,11 @@
 
     <details class="card" id="manualCard">
       <summary id="manualSummary"></summary>
+      <div id="manualEditBar" class="row hidden" style="margin-top:8px">
+        <span class="pill warn" data-i18n="editingExisting">Editing an existing connection</span>
+        <span class="spacer"></span>
+        <button id="btnManualNew" type="button" class="ghost" data-i18n="addNewInstead">Add a new connection instead</button>
+      </div>
       <div class="form-grid" style="margin-top:8px">
         <div><label data-i18n="connNameLabel">Connection name</label><input id="mName" data-i18n-ph="connNamePh" placeholder="e.g. Dev assistant"></div>
         <div><label data-i18n="manualBotIdLabel">BotID</label><input id="mBotId" data-i18n-ph="manualBotIdPh" placeholder="BotID from WeCom admin" autocomplete="off"></div>
@@ -392,20 +399,20 @@
       reconnecting: '正在重连…', reconnected: '已重连', reconnectFailed: '重连失败：{error}',
       retrying: '正在重试失败消息…', retryDone: '重试完成：成功 {succeeded}/{total}，失败 {failed}{skipped}，剩余 {remaining}',
       retrySkipped: '，跳过 {n}', retryFailed: '重试失败：{error}', loadStatusFailed: '无法读取状态：{error}',
-      stateDelivered: '已送达', stateFailed: '失败', stateProcessing: '处理中', stateRetried: '已重试',
+      stateDelivered: '已送达', stateFailed: '失败', stateProcessing: '处理中', stateRetried: '已重试', voiceTranscript: '语音转文字',
       dm: '单聊', group: '群聊', unknown: '未知', notConfigured: '未配置', notSet: '未设置', targetPrefix: '目标',
       sentPrefix: '已派发', connectionPrefix: '连接', secondsAgo: '{n}秒前', minutesAgo: '{n}分钟前', hoursAgo: '{n}小时前', daysAgo: '{n}天前',
       botsTitle: 'Bot 连接', refreshConnections: '刷新连接状态', connCount: '{n} 条',
       emptyBotsTitle: '还没有 Bot 连接', emptyBotsDesc: '使用下方扫码，或手动填写 BotID + Secret 添加。',
       connConnected: '已连接', connOffline: '离线', connConnecting: '连接中…', connDisabled: '已停用', envCredentials: '环境凭据', missingSecret: '缺少 Secret',
       botIdLabel: 'BotID', targetLabel: '派发目标', handledLabel: '已派发', btnConnect: '连接', btnEnableConnect: '启用并连接', btnReconnect: '重连', btnDisconnect: '断开', btnEdit: '编辑', btnDelete: '删除',
-      confirmDelete: '删除连接「{name}」？', connectionDeleted: '连接已删除', connectionSaved: '连接已保存', botConnected: '新 Bot 已添加并连接', operationFailed: '操作失败：{error}',
+      confirmDelete: '删除连接「{name}」？', connectionDeleted: '连接已删除', connectionSaved: '连接已保存', botConnected: '新 Bot 已添加并连接', operationFailed: '操作失败：{error}', addManually: '手动添加', editingExisting: '正在编辑已有连接', addNewInstead: '改为添加新连接', qrStartFailed: '生成二维码失败：{error}',
       qrTitle: '扫码新建 API 模式机器人', qrGenerate: '生成二维码', qrGenerating: '正在生成二维码…',
       qrHint: '用企业微信扫码创建机器人；Secret 仅保存到本机 <code class="mono">~/.wecom-bridge/secrets.json</code> (0600)，不会回显。',
       qrStatusInit: '等待扫码…', qrStatusPending: '已扫码，请在手机上确认…', qrStatusSuccess: '扫码成功，请填写连接信息', qrStatusExpired: '二维码已过期，请重新生成', qrStatusCancel: '已取消扫码', qrStatusFail: '扫码失败，请重新生成', qrStatusError: '查询失败',
       qrRemain: '剩余约 {n} 秒', qrNoSession: '二维码会话不存在或已过期', qrSuccessPill: '扫码成功', qrBotIdLabel: 'BotID', qrSave: '保存并连接', qrNeedName: '请填写连接名称',
       connNameLabel: '连接名称', connNamePh: '例如：研发助手', targetPh: 'default-agent / bot:my-bot / dispatch:id',
-      manualSummaryAdd: '手动添加 / 编辑 Bot 连接', manualSummaryEdit: '编辑连接：{name}', manualBotIdLabel: 'BotID', manualBotIdPh: '企微管理后台的 BotID', manualSecretLabel: 'Secret', manualSecretPh: '编辑时留空保持不变', manualEnabled: '启用并在保存后连接', manualSave: '保存连接',
+      manualSummaryAdd: '手动添加 Bot 连接', manualSummaryEdit: '编辑连接：{name}', manualBotIdLabel: 'BotID', manualBotIdPh: '企微管理后台的 BotID', manualSecretLabel: 'Secret', manualSecretPh: '编辑时留空保持不变', manualEnabled: '启用并在保存后连接', manualSave: '保存连接',
       configTitle: '配置', configSave: '保存更改', configSaved: '配置已保存', cfgDirty: '有未保存修改',
       configHint: '调整派发目标、语言与运行参数，保存后对新消息生效。',
       sectionLanguage: '语言', languageLabel: '界面语言', langAuto: '自动（跟随 Orca）', langZh: '简体中文', langEn: 'English',
@@ -443,20 +450,20 @@
       reconnecting: 'Reconnecting…', reconnected: 'Reconnected', reconnectFailed: 'Reconnect failed: {error}',
       retrying: 'Retrying failed messages…', retryDone: 'Retry done: {succeeded}/{total} succeeded, {failed} failed{skipped}, {remaining} remaining',
       retrySkipped: ', {n} skipped', retryFailed: 'Retry failed: {error}', loadStatusFailed: 'Unable to read status: {error}',
-      stateDelivered: 'delivered', stateFailed: 'failed', stateProcessing: 'processing', stateRetried: 'retried',
+      stateDelivered: 'delivered', stateFailed: 'failed', stateProcessing: 'processing', stateRetried: 'retried', voiceTranscript: 'Voice transcript',
       dm: 'Direct chat', group: 'Group chat', unknown: 'Unknown', notConfigured: 'Not configured', notSet: 'Not set', targetPrefix: 'target',
       sentPrefix: 'sent', connectionPrefix: 'connection', secondsAgo: '{n}s ago', minutesAgo: '{n}m ago', hoursAgo: '{n}h ago', daysAgo: '{n}d ago',
       botsTitle: 'Bot connections', refreshConnections: 'Refresh connections', connCount: '{n} connection(s)',
       emptyBotsTitle: 'No bot connections yet', emptyBotsDesc: 'Use the QR flow below, or enter BotID + Secret manually.',
       connConnected: 'Connected', connOffline: 'Offline', connConnecting: 'Connecting…', connDisabled: 'Disabled', envCredentials: 'Environment credentials', missingSecret: 'Missing Secret',
       botIdLabel: 'BotID', targetLabel: 'Dispatch target', handledLabel: 'Sent', btnConnect: 'Connect', btnEnableConnect: 'Enable & connect', btnReconnect: 'Reconnect', btnDisconnect: 'Disconnect', btnEdit: 'Edit', btnDelete: 'Delete',
-      confirmDelete: 'Delete connection "{name}"?', connectionDeleted: 'Connection deleted', connectionSaved: 'Connection saved', botConnected: 'New bot added and connected', operationFailed: 'Operation failed: {error}',
+      confirmDelete: 'Delete connection "{name}"?', connectionDeleted: 'Connection deleted', connectionSaved: 'Connection saved', botConnected: 'New bot added and connected', operationFailed: 'Operation failed: {error}', addManually: 'Add manually', editingExisting: 'Editing an existing connection', addNewInstead: 'Add a new connection instead', qrStartFailed: 'Could not start QR flow: {error}',
       qrTitle: 'Create API-mode bot via QR', qrGenerate: 'Generate QR code', qrGenerating: 'Generating QR code…',
       qrHint: 'Scan with WeCom to create an API-mode bot. The Secret is stored only on this machine in <code class="mono">~/.wecom-bridge/secrets.json</code> (0600) and is never displayed.',
       qrStatusInit: 'Waiting for scan…', qrStatusPending: 'Scanned, confirm on your phone…', qrStatusSuccess: 'Scan succeeded; fill in connection details', qrStatusExpired: 'QR code expired; generate a new one', qrStatusCancel: 'Scan cancelled', qrStatusFail: 'Scan failed; generate a new code', qrStatusError: 'Status check failed',
       qrRemain: 'About {n}s remaining', qrNoSession: 'QR session missing or expired', qrSuccessPill: 'Scan succeeded', qrBotIdLabel: 'BotID', qrSave: 'Save and connect', qrNeedName: 'Connection name is required',
       connNameLabel: 'Connection name', connNamePh: 'e.g. Dev assistant', targetPh: 'default-agent / bot:my-bot / dispatch:id',
-      manualSummaryAdd: 'Add / edit bot connection manually', manualSummaryEdit: 'Edit connection: {name}', manualBotIdLabel: 'BotID', manualBotIdPh: 'BotID from WeCom admin', manualSecretLabel: 'Secret', manualSecretPh: 'Leave empty when editing to keep current secret', manualEnabled: 'Enabled and connect after saving', manualSave: 'Save connection',
+      manualSummaryAdd: 'Add a bot connection manually', manualSummaryEdit: 'Edit connection: {name}', manualBotIdLabel: 'BotID', manualBotIdPh: 'BotID from WeCom admin', manualSecretLabel: 'Secret', manualSecretPh: 'Leave empty when editing to keep current secret', manualEnabled: 'Enabled and connect after saving', manualSave: 'Save connection',
       configTitle: 'Configuration', configSave: 'Save changes', configSaved: 'Configuration saved', cfgDirty: 'Unsaved changes',
       configHint: 'Tune dispatch targets, language and runtime settings. Saved changes apply to new messages.',
       sectionLanguage: 'Language', languageLabel: 'Interface language', langAuto: 'Auto (follow Orca)', langZh: '简体中文', langEn: 'English',
@@ -544,11 +551,13 @@
   function updateManualLabels() {
     if (state.editingId) {
       var c = (state.connections || []).filter(function (x) { return x.id === state.editingId; })[0];
-      $('manualSummary').textContent = t('manualSummaryEdit', { name: c ? c.name : state.editingId });
+      $('manualSummary').textContent = t('manualSummaryEdit', { name: c ? connDisplayName(c) : state.editingId });
       $('btnManualCancel').classList.remove('hidden');
+      $('manualEditBar').classList.remove('hidden');
     } else {
       $('manualSummary').textContent = t('manualSummaryAdd');
       $('btnManualCancel').classList.add('hidden');
+      $('manualEditBar').classList.add('hidden');
     }
   }
   function applyStaticI18n() {
@@ -595,6 +604,7 @@
         state.connections = res.connections || [];
         state.config = res.config || null;
         if (fillForm === true || state.tab === 'config') fillConfigForm(state.config);
+        if (state.editingId && !(state.connections || []).some(function (c) { return c.id === state.editingId; })) resetManual();
         renderConnections();
         renderHeader();
         applyStaticI18n();
@@ -625,6 +635,61 @@
   function targetText(value) {
     var raw = String(value || '').trim();
     if (!raw || raw === '未配置' || raw === 'Not configured') return t('notConfigured');
+    return raw;
+  }
+  function connDisplayName(c) {
+    var raw = String(c && c.name ? c.name : '').trim();
+    if (c && c.source === 'env') {
+      if (!raw || raw === '环境凭据' || raw === 'Environment credentials') return t('envCredentials');
+    }
+    return raw;
+  }
+  function noteText(note) {
+    var raw = String(note || '').trim();
+    if (!raw) return '';
+    var zhToEn = {
+      '已接收，排队处理中': 'Received; queued for processing',
+      '消息内容为空，已跳过': 'Empty message; skipped',
+      '消息内容为空，未处理。': 'Empty message; not processed.',
+      '处理失败，请稍后重试。': 'Processing failed; please try again later.',
+      '处理时间较长，结果稍后回复。': 'This is taking longer than expected; the reply will arrive shortly.',
+      '上次进程中断，未完成': 'Interrupted by last process exit; not completed',
+      '重试跳过：原始消息内容为空': 'Retry skipped: original message was empty',
+      '重试跳过：无法解析出文本内容': 'Retry skipped: no text content could be parsed'
+    };
+    var enToZh = {};
+    Object.keys(zhToEn).forEach(function (k) { enToZh[zhToEn[k]] = k; });
+    function prefix(text, from, to) {
+      return text.indexOf(from) === 0 ? to + text.slice(from.length) : text;
+    }
+    if (lang() === 'en') {
+      if (zhToEn[raw]) return zhToEn[raw];
+      var s = raw;
+      s = prefix(s, '媒体下载失败: ', 'Media download failed: ');
+      s = prefix(s, '重试成功 → ', 'Retry succeeded → ');
+      s = prefix(s, '重试失败: ', 'Retry failed: ');
+      s = prefix(s, '重试后仍存在媒体下载失败: ', 'Media downloads still failing after retry: ');
+      s = prefix(s, '处理消息失败: ', 'Failed to process message: ');
+      s = s.replace(/媒体获取失败已入失败队列/g, 'media failed and queued for retry');
+      return s.replace(/（/g, ' (').replace(/）/g, ')').replace(/；/g, '; ').replace(/：/g, ': ');
+    }
+    if (enToZh[raw]) return enToZh[raw];
+    var out = raw;
+    out = prefix(out, 'Media download failed: ', '媒体下载失败: ');
+    out = prefix(out, 'Retry succeeded → ', '重试成功 → ');
+    out = prefix(out, 'Retry failed: ', '重试失败: ');
+    out = prefix(out, 'Media downloads still failing after retry: ', '重试后仍存在媒体下载失败: ');
+    out = prefix(out, 'Failed to process message: ', '处理消息失败: ');
+    out = prefix(out, 'Received; queued for processing', '已接收，排队处理中');
+    out = prefix(out, 'Empty message; skipped', '消息内容为空，已跳过');
+    return out;
+  }
+  function summaryText(value) {
+    var raw = String(value || '');
+    raw = raw.replace(/^\[Voice transcript\]/, '[' + t('voiceTranscript') + ']');
+    raw = raw.replace(/^\[语音转文字\]/, '[' + (lang() === 'zh' ? '语音转文字' : 'Voice transcript') + ']');
+    raw = raw.replace(/^\[Retry resend\] /, '[' + (lang() === 'zh' ? '重试补发' : 'Retry resend') + '] ');
+    raw = raw.replace(/^\[重试补发\] /, '[' + (lang() === 'zh' ? '重试补发' : 'Retry resend') + '] ');
     return raw;
   }
   function renderHeader() {
@@ -706,16 +771,20 @@
         var cls = m.state === 'failed' ? 'fail' : m.state === 'delivered' ? 'ok' : 'wait';
         var icon = m.state === 'failed' ? svgIcon('warn') : m.state === 'delivered' ? svgIcon('check') : svgIcon('sync');
         var meta = [];
-        if (m.connection) meta.push(m.connection === '环境凭据' || m.connection === 'Env credentials' ? t('envCredentials') : m.connection);
+        if (m.connection) {
+          var cn = String(m.connection);
+          meta.push(cn === '环境凭据' || cn === 'Environment credentials' || cn === 'Env credentials' ? t('envCredentials') : cn);
+        }
         if (m.where) meta.push(whereText(m.where));
         if (m.who) meta.push(whoText(m.who));
         meta.push(stateText(m.state));
         meta.push(ago(m.updatedAt || m.at));
         meta.push('→ ' + targetText(m.target));
-        var sub = meta.join(' · ') + (m.note ? ' · ' + m.note : '');
+        var sub = meta.join(' · ') + (m.note ? ' · ' + noteText(m.note) : '');
+        var titleText = summaryText(m.summary || '');
         return '<div class="msg ' + (m.state === 'failed' ? 'failed' : '') + '">' +
           '<span class="ico ' + cls + '">' + icon + '</span>' +
-          '<div class="body"><div class="title" title="' + esc(m.summary || '') + '">' + esc(m.summary || '(empty message)') + '</div>' +
+          '<div class="body"><div class="title" title="' + esc(titleText) + '">' + esc(titleText || '(empty message)') + '</div>' +
           '<div class="sub" title="' + esc(sub) + '">' + esc(sub) + '</div></div>' +
         '</div>';
       }).join('');
@@ -739,7 +808,7 @@
         : c.connected ? '<span class="pill ok"><i class="dot"></i>' + esc(t('connConnected')) + '</span>'
         : c.lastError ? '<span class="pill err"><i class="dot"></i>' + esc(t('connOffline')) + '</span>'
         : '<span class="pill warn"><i class="dot"></i>' + esc(t('connConnecting')) + '</span>';
-      var name = (c.source === 'env' && (c.name === '环境凭据' || c.name === 'Env credentials')) ? t('envCredentials') : c.name;
+      var name = connDisplayName(c) || t('notSet');
       var botId = c.botIdMasked || t('notSet');
       var actions = '';
       if (c.connected) {
@@ -771,19 +840,34 @@
     $('mEnabled').checked = true;
     $('manualSummary').textContent = t('manualSummaryAdd');
     $('btnManualCancel').classList.add('hidden');
+    $('manualEditBar').classList.add('hidden');
+    var card = $('manualCard');
+    if (card) card.open = false;
     showBanner($('manualErr'), '', 'err');
+  }
+  function beginNewConnection() {
+    resetManual();
+    var card = $('manualCard');
+    card.open = true;
+    $('manualEditBar').classList.add('hidden');
+    $('manualSummary').textContent = t('manualSummaryAdd');
+    card.scrollIntoView({ block: 'nearest' });
+    $('mName').focus();
   }
   function editConnection(id) {
     var c = (state.connections || []).filter(function (x) { return x.id === id; })[0];
     if (!c) return;
     state.editingId = id;
-    $('mName').value = c.name || '';
+    var name = connDisplayName(c);
+    $('mName').value = name;
     $('mBotId').value = c.botId || '';
     $('mSecret').value = '';
     $('mTarget').value = c.target || '';
     $('mEnabled').checked = !!c.enabled;
-    $('manualSummary').textContent = t('manualSummaryEdit', { name: c.name });
+    $('manualSummary').textContent = t('manualSummaryEdit', { name: name });
     $('btnManualCancel').classList.remove('hidden');
+    $('manualEditBar').classList.remove('hidden');
+    showBanner($('manualErr'), '', 'err');
     $('manualCard').open = true;
     $('manualCard').scrollIntoView({ block: 'nearest' });
   }
@@ -812,6 +896,7 @@
   function stopQr() {
     if (state.qrTimer) { clearInterval(state.qrTimer); state.qrTimer = null; }
     state.qr = null;
+    setQrButton('qrGenerate', false);
   }
   function pollQr() {
     if (!state.qr || !state.qr.qrId) return;
@@ -832,26 +917,40 @@
       }
     }).catch(function (e) { $('qrStatus').textContent = t('operationFailed', { error: e && e.message ? e.message : String(e) }); });
   }
+  function setQrButton(key, disabled) {
+    var btn = $('btnQrStart');
+    btn.disabled = !!disabled;
+    var label = btn.querySelector('span');
+    if (label) {
+      label.setAttribute('data-i18n', key);
+      label.textContent = t(key);
+    }
+  }
   function startQr() {
     showBanner($('qrErr'), '', 'err');
+    showBanner($('qrCardErr'), '', 'err');
+    if (state.editingId) resetManual();
     stopQr();
     $('bindForm').classList.add('hidden');
     $('qrBox').classList.remove('hidden');
     $('qrSvg').innerHTML = '';
     $('qrStatus').textContent = t('qrGenerating');
     $('qrRemain').textContent = '';
-    $('btnQrStart').disabled = true;
+    setQrButton('qrGenerating', true);
     req('wecom.qr.start').then(function (res) {
       if (!res || !res.ok) throw new Error((res && res.error) || t('operationFailed', { error: '' }));
       state.qr = { qrId: res.qrId };
       $('qrSvg').innerHTML = res.svg || '';
       $('qrStatus').textContent = t('qrStatusInit');
+      setQrButton('qrGenerate', false);
       state.qrTimer = setInterval(pollQr, 2000);
       pollQr();
     }).catch(function (e) {
       $('qrBox').classList.add('hidden');
-      showBanner($('banner'), e && e.message ? e.message : String(e), 'err');
-    }).then(function () { $('btnQrStart').disabled = false; });
+      $('qrSvg').innerHTML = '';
+      setQrButton('qrGenerate', false);
+      showBanner($('qrCardErr'), t('qrStartFailed', { error: e && e.message ? e.message : String(e) }), 'err');
+    });
   }
   function cancelQr() {
     var qrId = state.qr && state.qr.qrId;
@@ -1029,6 +1128,8 @@
       .then(function () { $('btnClear').disabled = false; });
   });
   $('btnBotRefresh').addEventListener('click', function () { loadConnectionsAndConfig(); });
+  $('btnAddManual').addEventListener('click', beginNewConnection);
+  $('btnManualNew').addEventListener('click', beginNewConnection);
   $('btnQrStart').addEventListener('click', startQr);
   $('btnQrCancel').addEventListener('click', cancelQr);
   $('btnQrSave').addEventListener('click', saveQrConnection);
@@ -1055,7 +1156,7 @@
     if (act === 'edit') { editConnection(id); return; }
     if (act === 'delete') {
       var c = (state.connections || []).filter(function (x) { return x.id === id; })[0];
-      if (!window.confirm(t('confirmDelete', { name: c ? c.name : id }))) return;
+      if (!window.confirm(t('confirmDelete', { name: c ? connDisplayName(c) : id }))) return;
       req('wecom.connection.delete', { id: id }).then(function (res) {
         if (!res || !res.ok) throw new Error((res && res.error) || t('saveFailed'));
         if (state.editingId === id) resetManual();

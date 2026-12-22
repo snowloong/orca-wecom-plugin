@@ -173,7 +173,7 @@ const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
 const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
-export const PLUGIN_VERSION = '0.16.1'
+export const PLUGIN_VERSION = '0.16.2'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -532,7 +532,14 @@ function connectionTargetSpec(runtime: ConnectionRuntime, chatId: string, userId
 function connectionViews(): Record<string, unknown>[] {
   return connections.map((runtime) => ({
     id: runtime.config.id,
-    name: runtime.config.name,
+    name:
+      runtime.config.source === 'env' &&
+      (!runtime.config.name ||
+        runtime.config.name === '环境凭据' ||
+        runtime.config.name === 'Environment credentials' ||
+        runtime.config.name === 'Env credentials')
+        ? tr('环境凭据', 'Environment credentials')
+        : runtime.config.name,
     botId: runtime.config.botId,
     botIdMasked: maskBotId(runtime.config.botId),
     target: runtime.config.target,
@@ -623,6 +630,9 @@ async function loadConnections(): Promise<void> {
       if (!config) continue
       let secret = ''
       if (config.source === 'env') {
+        if (!config.name || config.name === '环境凭据' || config.name === 'Environment credentials' || config.name === 'Env credentials') {
+          config.name = tr('环境凭据', 'Environment credentials')
+        }
         const creds = await readCredentials()
         if (!config.botId) config.botId = creds.id
         secret = creds.key
