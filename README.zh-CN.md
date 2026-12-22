@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.16.2** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.16.3** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有一个或多个企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
 
@@ -293,9 +293,10 @@ worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析�
 
 Bot 连接页签：
 
-- 列出全部 Bot 连接：状态徽标（已连接/离线/连接中/已停用）、脱敏 BotID、派发目标、已派发数、错误信息，以及操作按钮（连接/启用并连接、重连、断开、编辑、删除）。
-- **扫码新建 API 模式机器人**：点击「生成二维码」调用企业微信扫码流程，本地生成 SVG 二维码（带白色静区），每 2 秒轮询状态；扫码成功后填写连接名称和派发目标即可保存。Secret 只由 worker 接收并以 `0600` 写入密钥文件，不会回显。
-- **手动添加 / 编辑连接**：连接名称、BotID、Secret（密码框，编辑时留空表示保持原值）、派发目标、是否启用。重复 BotID 会被拒绝；环境凭据连接会标记「环境凭据」；删除最后一个显式连接时会持久化空的 `orcaConnections` 列表。
+- 列出全部 Bot 连接：状态徽标（已连接/离线/连接中/已停用）、脱敏 BotID、派发目标、已派发数、错误信息，以及操作按钮（连接/启用并连接、重连、断开、编辑、删除）。支持持续添加并同时运行多个 Bot；每个连接独立持有长连接、密钥、状态和计数，通过 `orcaConnections` + `secrets.json` 持久化。
+- **添加 Bot 连接**卡片顶部提供模式切换：**二维码扫码** / **手动填写参数**。保存后卡片仍然保留，可以立即继续添加下一个 Bot；连接标题栏也有「添加 Bot」快捷按钮。
+- 扫码模式调用企业微信扫码流程，本地生成 SVG 二维码（带白色静区），每 2 秒轮询状态；扫码成功后填写连接名称和派发目标即可保存。Secret 只由 worker 接收并以 `0600` 写入密钥文件，不会回显。
+- 手动模式复用同一张添加卡片，填写连接名称、BotID、Secret（密码框，编辑时留空表示保持原值）、派发目标和是否启用。编辑已有连接时卡片切换为编辑模式并提供「改为添加新连接」；保存、取消或开始扫码后都会恢复添加状态。重复 BotID 会被拒绝；环境凭据连接会标记「Environment credentials」；删除最后一个显式连接时会持久化空的 `orcaConnections` 列表。
 
 配置页签：
 

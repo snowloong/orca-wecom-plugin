@@ -168,6 +168,13 @@
     .cfg-save { align-self: flex-start; }
     .cfg-section-body { padding: 12px; }
   }
+
+  .mode-tabs { display: flex; gap: 3px; padding: 3px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border); margin: 8px 0 10px; }
+  .mode-tab { flex: 1; justify-content: center; border: 0; background: transparent; color: var(--fg2); padding: 5px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 500; }
+  .mode-tab:hover { color: var(--fg); background: color-mix(in srgb, var(--fg) 4%, transparent); }
+  .mode-tab.active { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 13%, transparent); }
+  .qr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .qr-head .hint { flex: 1; min-width: 180px; margin-top: 0; }
 </style>
 </head>
 <body>
@@ -212,62 +219,71 @@
         <h2 data-i18n="botsTitle">Bot connections</h2>
         <span class="pill" id="connCountPill">0</span>
         <span class="spacer"></span>
-        <button id="btnAddManual" type="button" data-i18n-title="addManually" data-i18n-aria="addManually" aria-label="Add manually"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span data-i18n="addManually">Add manually</span></button>
+        <button id="btnAddManual" type="button" data-i18n-title="addBot" data-i18n-aria="addBot" aria-label="Add bot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span data-i18n="addBot">Add bot</span></button>
         <button id="btnBotRefresh" class="ghost" data-i18n-title="refreshConnections" data-i18n-aria="refreshConnections" aria-label="Refresh connections"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
       </div>
       <div id="connList"></div>
     </div>
 
-    <div class="card tight">
+    <div class="card tight" id="botAddCard">
       <div class="card-head">
-        <h2 data-i18n="qrTitle">Create API-mode bot via QR</h2>
+        <h2 id="botAddTitle" data-i18n="addBotTitle">Add a bot</h2>
         <span class="spacer"></span>
-        <button id="btnQrStart" class="primary" type="button"><span data-i18n="qrGenerate">Generate QR code</span></button>
       </div>
-      <div class="hint" data-i18n="qrHint">Scan with WeCom to create an API-mode bot. The Secret is stored only on this machine in <code class="mono">~/.wecom-bridge/secrets.json</code> (0600) and is never displayed.</div>
-      <div id="qrCardErr" class="banner err hidden"></div>
-      <div id="qrBox" class="qrbox hidden">
-        <div class="qr-code" id="qrSvg"></div>
-        <div class="qr-info">
-          <div id="qrStatus" class="small" style="font-weight:600"></div>
-          <div id="qrRemain" class="hint"></div>
-          <div style="margin-top:8px"><button id="btnQrCancel" data-i18n="cancel">Cancel</button></div>
-        </div>
-      </div>
-      <div id="bindForm" class="hidden" style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
-        <div class="row small" style="margin-bottom:4px">
-          <span class="pill ok" data-i18n="qrSuccessPill">Scan succeeded</span>
-          <span class="muted"><span data-i18n="qrBotIdLabel">BotID</span> <code class="mono" id="qrBotId">—</code></span>
-        </div>
-        <div class="form-grid">
-          <div><label data-i18n="connNameLabel">Connection name</label><input id="qrName" data-i18n-ph="connNamePh" placeholder="e.g. Dev assistant"></div>
-          <div><label data-i18n="targetLabel">Dispatch target</label><input id="qrTarget" data-i18n-ph="targetPh" placeholder="default-agent / bot:my-bot / dispatch:id"></div>
-        </div>
-        <div class="row" style="margin-top:8px"><button id="btnQrSave" class="primary" data-i18n="qrSave">Save and connect</button></div>
-        <div id="qrErr" class="banner err hidden"></div>
-      </div>
-    </div>
-
-    <details class="card" id="manualCard">
-      <summary id="manualSummary"></summary>
-      <div id="manualEditBar" class="row hidden" style="margin-top:8px">
+      <div id="manualEditBar" class="row hidden" style="margin: 2px 0 8px">
         <span class="pill warn" data-i18n="editingExisting">Editing an existing connection</span>
         <span class="spacer"></span>
         <button id="btnManualNew" type="button" class="ghost" data-i18n="addNewInstead">Add a new connection instead</button>
       </div>
-      <div class="form-grid" style="margin-top:8px">
-        <div><label data-i18n="connNameLabel">Connection name</label><input id="mName" data-i18n-ph="connNamePh" placeholder="e.g. Dev assistant"></div>
-        <div><label data-i18n="manualBotIdLabel">BotID</label><input id="mBotId" data-i18n-ph="manualBotIdPh" placeholder="BotID from WeCom admin" autocomplete="off"></div>
-        <div><label data-i18n="manualSecretLabel">Secret</label><input id="mSecret" type="password" data-i18n-ph="manualSecretPh" placeholder="Leave empty when editing to keep current secret" autocomplete="new-password"></div>
-        <div><label data-i18n="targetLabel">Dispatch target</label><input id="mTarget" data-i18n-ph="targetPh" placeholder="default-agent / bot:my-bot / dispatch:id / orca_session_id:…"></div>
+      <div class="mode-tabs" id="addModeSwitch" role="tablist">
+        <button class="mode-tab active" type="button" data-add-mode="qr" role="tab"><span data-i18n="modeQr">Scan QR code</span></button>
+        <button class="mode-tab" type="button" data-add-mode="manual" role="tab"><span data-i18n="modeManual">Enter parameters manually</span></button>
       </div>
-      <label class="switch"><input id="mEnabled" type="checkbox" checked> <span data-i18n="manualEnabled">Enabled and connect after saving</span></label>
-      <div class="row" style="margin-top:8px">
-        <button id="btnManualSave" class="primary" data-i18n="manualSave">Save connection</button>
-        <button id="btnManualCancel" class="hidden" data-i18n="cancelEdit">Cancel edit</button>
+      <div id="botAddOk" class="banner ok hidden"></div>
+
+      <div id="modeQr">
+        <div class="qr-head">
+          <div class="hint" data-i18n="qrHint">Scan with WeCom to create an API-mode bot. The Secret is stored only on this machine in <code class="mono">~/.wecom-bridge/secrets.json</code> (0600) and is never displayed.</div>
+          <button id="btnQrStart" class="primary" type="button"><span data-i18n="qrGenerate">Generate QR code</span></button>
+        </div>
+        <div id="qrCardErr" class="banner err hidden"></div>
+        <div id="qrBox" class="qrbox hidden">
+          <div class="qr-code" id="qrSvg"></div>
+          <div class="qr-info">
+            <div id="qrStatus" class="small" style="font-weight:600"></div>
+            <div id="qrRemain" class="hint"></div>
+            <div style="margin-top:8px"><button id="btnQrCancel" type="button" data-i18n="cancel">Cancel</button></div>
+          </div>
+        </div>
+        <div id="bindForm" class="hidden" style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
+          <div class="row small" style="margin-bottom:4px">
+            <span class="pill ok" data-i18n="qrSuccessPill">Scan succeeded</span>
+            <span class="muted"><span data-i18n="qrBotIdLabel">BotID</span> <code class="mono" id="qrBotId">—</code></span>
+          </div>
+          <div class="form-grid">
+            <div><label data-i18n="connNameLabel">Connection name</label><input id="qrName" data-i18n-ph="connNamePh" placeholder="e.g. Dev assistant"></div>
+            <div><label data-i18n="targetLabel">Dispatch target</label><input id="qrTarget" data-i18n-ph="targetPh" placeholder="default-agent / bot:my-bot / dispatch:id"></div>
+          </div>
+          <div class="row" style="margin-top:8px"><button id="btnQrSave" class="primary" type="button" data-i18n="qrSave">Save and connect</button></div>
+          <div id="qrErr" class="banner err hidden"></div>
+        </div>
       </div>
-      <div id="manualErr" class="banner err hidden"></div>
-    </details>
+
+      <div id="modeManual" class="hidden">
+        <div class="form-grid">
+          <div><label data-i18n="connNameLabel">Connection name</label><input id="mName" data-i18n-ph="connNamePh" placeholder="e.g. Dev assistant"></div>
+          <div><label data-i18n="manualBotIdLabel">BotID</label><input id="mBotId" data-i18n-ph="manualBotIdPh" placeholder="BotID from WeCom admin" autocomplete="off"></div>
+          <div><label data-i18n="manualSecretLabel">Secret</label><input id="mSecret" type="password" placeholder="Leave empty when editing to keep current secret" autocomplete="new-password"></div>
+          <div><label data-i18n="targetLabel">Dispatch target</label><input id="mTarget" data-i18n-ph="targetPh" placeholder="default-agent / bot:my-bot / dispatch:id / orca_session_id:…"></div>
+        </div>
+        <label class="switch"><input id="mEnabled" type="checkbox" checked> <span data-i18n="manualEnabled">Enabled and connect after saving</span></label>
+        <div class="row" style="margin-top:8px">
+          <button id="btnManualSave" class="primary" type="button" data-i18n="manualSave">Save connection</button>
+          <button id="btnManualCancel" class="hidden" type="button" data-i18n="cancelEdit">Cancel edit</button>
+        </div>
+        <div id="manualErr" class="banner err hidden"></div>
+      </div>
+    </div>
   </section>
 
   <section id="tab-config" class="hidden">
@@ -406,13 +422,13 @@
       emptyBotsTitle: '还没有 Bot 连接', emptyBotsDesc: '使用下方扫码，或手动填写 BotID + Secret 添加。',
       connConnected: '已连接', connOffline: '离线', connConnecting: '连接中…', connDisabled: '已停用', envCredentials: '环境凭据', missingSecret: '缺少 Secret',
       botIdLabel: 'BotID', targetLabel: '派发目标', handledLabel: '已派发', btnConnect: '连接', btnEnableConnect: '启用并连接', btnReconnect: '重连', btnDisconnect: '断开', btnEdit: '编辑', btnDelete: '删除',
-      confirmDelete: '删除连接「{name}」？', connectionDeleted: '连接已删除', connectionSaved: '连接已保存', botConnected: '新 Bot 已添加并连接', operationFailed: '操作失败：{error}', addManually: '手动添加', editingExisting: '正在编辑已有连接', addNewInstead: '改为添加新连接', qrStartFailed: '生成二维码失败：{error}',
+      confirmDelete: '删除连接「{name}」？', connectionDeleted: '连接已删除', connectionSaved: '连接已保存', botConnected: '新 Bot 已添加并连接', operationFailed: '操作失败：{error}', addBot: '添加 Bot', addBotTitle: '添加 Bot 连接', editBotTitle: '编辑连接：{name}', modeQr: '二维码扫码', modeManual: '手动填写参数', editingExisting: '正在编辑已有连接', addNewInstead: '改为添加新连接', qrStartFailed: '生成二维码失败：{error}',
       qrTitle: '扫码新建 API 模式机器人', qrGenerate: '生成二维码', qrGenerating: '正在生成二维码…',
       qrHint: '用企业微信扫码创建机器人；Secret 仅保存到本机 <code class="mono">~/.wecom-bridge/secrets.json</code> (0600)，不会回显。',
       qrStatusInit: '等待扫码…', qrStatusPending: '已扫码，请在手机上确认…', qrStatusSuccess: '扫码成功，请填写连接信息', qrStatusExpired: '二维码已过期，请重新生成', qrStatusCancel: '已取消扫码', qrStatusFail: '扫码失败，请重新生成', qrStatusError: '查询失败',
       qrRemain: '剩余约 {n} 秒', qrNoSession: '二维码会话不存在或已过期', qrSuccessPill: '扫码成功', qrBotIdLabel: 'BotID', qrSave: '保存并连接', qrNeedName: '请填写连接名称',
       connNameLabel: '连接名称', connNamePh: '例如：研发助手', targetPh: 'default-agent / bot:my-bot / dispatch:id',
-      manualSummaryAdd: '手动添加 Bot 连接', manualSummaryEdit: '编辑连接：{name}', manualBotIdLabel: 'BotID', manualBotIdPh: '企微管理后台的 BotID', manualSecretLabel: 'Secret', manualSecretPh: '编辑时留空保持不变', manualEnabled: '启用并在保存后连接', manualSave: '保存连接',
+      manualSummaryAdd: '手动添加 Bot 连接', manualSummaryEdit: '编辑连接：{name}', manualBotIdLabel: 'BotID', manualBotIdPh: '企微管理后台的 BotID', manualSecretLabel: 'Secret', manualSecretAddPh: '企微管理后台的 Secret（必填）', manualSecretEditPh: '编辑时留空保持不变', manualEnabled: '启用并在保存后连接', manualSave: '保存连接',
       configTitle: '配置', configSave: '保存更改', configSaved: '配置已保存', cfgDirty: '有未保存修改',
       configHint: '调整派发目标、语言与运行参数，保存后对新消息生效。',
       sectionLanguage: '语言', languageLabel: '界面语言', langAuto: '自动（跟随 Orca）', langZh: '简体中文', langEn: 'English',
@@ -457,13 +473,13 @@
       emptyBotsTitle: 'No bot connections yet', emptyBotsDesc: 'Use the QR flow below, or enter BotID + Secret manually.',
       connConnected: 'Connected', connOffline: 'Offline', connConnecting: 'Connecting…', connDisabled: 'Disabled', envCredentials: 'Environment credentials', missingSecret: 'Missing Secret',
       botIdLabel: 'BotID', targetLabel: 'Dispatch target', handledLabel: 'Sent', btnConnect: 'Connect', btnEnableConnect: 'Enable & connect', btnReconnect: 'Reconnect', btnDisconnect: 'Disconnect', btnEdit: 'Edit', btnDelete: 'Delete',
-      confirmDelete: 'Delete connection "{name}"?', connectionDeleted: 'Connection deleted', connectionSaved: 'Connection saved', botConnected: 'New bot added and connected', operationFailed: 'Operation failed: {error}', addManually: 'Add manually', editingExisting: 'Editing an existing connection', addNewInstead: 'Add a new connection instead', qrStartFailed: 'Could not start QR flow: {error}',
+      confirmDelete: 'Delete connection "{name}"?', connectionDeleted: 'Connection deleted', connectionSaved: 'Connection saved', botConnected: 'New bot added and connected', operationFailed: 'Operation failed: {error}', addBot: 'Add bot', addBotTitle: 'Add a bot connection', editBotTitle: 'Edit connection: {name}', modeQr: 'Scan QR code', modeManual: 'Enter parameters manually', editingExisting: 'Editing an existing connection', addNewInstead: 'Add a new one', qrStartFailed: 'Could not start QR flow: {error}',
       qrTitle: 'Create API-mode bot via QR', qrGenerate: 'Generate QR code', qrGenerating: 'Generating QR code…',
       qrHint: 'Scan with WeCom to create an API-mode bot. The Secret is stored only on this machine in <code class="mono">~/.wecom-bridge/secrets.json</code> (0600) and is never displayed.',
       qrStatusInit: 'Waiting for scan…', qrStatusPending: 'Scanned, confirm on your phone…', qrStatusSuccess: 'Scan succeeded; fill in connection details', qrStatusExpired: 'QR code expired; generate a new one', qrStatusCancel: 'Scan cancelled', qrStatusFail: 'Scan failed; generate a new code', qrStatusError: 'Status check failed',
       qrRemain: 'About {n}s remaining', qrNoSession: 'QR session missing or expired', qrSuccessPill: 'Scan succeeded', qrBotIdLabel: 'BotID', qrSave: 'Save and connect', qrNeedName: 'Connection name is required',
       connNameLabel: 'Connection name', connNamePh: 'e.g. Dev assistant', targetPh: 'default-agent / bot:my-bot / dispatch:id',
-      manualSummaryAdd: 'Add a bot connection manually', manualSummaryEdit: 'Edit connection: {name}', manualBotIdLabel: 'BotID', manualBotIdPh: 'BotID from WeCom admin', manualSecretLabel: 'Secret', manualSecretPh: 'Leave empty when editing to keep current secret', manualEnabled: 'Enabled and connect after saving', manualSave: 'Save connection',
+      manualSummaryAdd: 'Add a bot connection manually', manualSummaryEdit: 'Edit connection: {name}', manualBotIdLabel: 'BotID', manualBotIdPh: 'BotID from WeCom admin', manualSecretLabel: 'Secret', manualSecretAddPh: 'Secret from WeCom admin (required)', manualSecretEditPh: 'Leave empty to keep current secret', manualEnabled: 'Enabled and connect after saving', manualSave: 'Save connection',
       configTitle: 'Configuration', configSave: 'Save changes', configSaved: 'Configuration saved', cfgDirty: 'Unsaved changes',
       configHint: 'Tune dispatch targets, language and runtime settings. Saved changes apply to new messages.',
       sectionLanguage: 'Language', languageLabel: 'Interface language', langAuto: 'Auto (follow Orca)', langZh: '简体中文', langEn: 'English',
@@ -491,7 +507,7 @@
   var state = {
     tab: 'messages', filter: 'all', query: '',
     status: null, messages: [], connections: [], config: null,
-    editingId: null, qr: null, qrTimer: null, busy: false,
+    editingId: null, addMode: 'qr', qr: null, qrTimer: null, busy: false,
     refreshedAt: Date.now(), hint: '', orcaLocale: (api && api.locale) || (navigator && navigator.language) || 'en'
   };
 
@@ -548,17 +564,28 @@
   }
   function setBusy(on) { state.busy = !!on; }
 
+  function setAddMode(mode) {
+    state.addMode = mode === 'manual' ? 'manual' : 'qr';
+    Array.prototype.forEach.call(document.querySelectorAll('.mode-tab'), function (btn) {
+      var active = btn.getAttribute('data-add-mode') === state.addMode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    var editing = !!state.editingId;
+    $('addModeSwitch').classList.toggle('hidden', editing);
+    $('modeQr').classList.toggle('hidden', editing || state.addMode !== 'qr');
+    $('modeManual').classList.toggle('hidden', !editing && state.addMode !== 'manual');
+  }
   function updateManualLabels() {
-    if (state.editingId) {
-      var c = (state.connections || []).filter(function (x) { return x.id === state.editingId; })[0];
-      $('manualSummary').textContent = t('manualSummaryEdit', { name: c ? connDisplayName(c) : state.editingId });
-      $('btnManualCancel').classList.remove('hidden');
-      $('manualEditBar').classList.remove('hidden');
-    } else {
-      $('manualSummary').textContent = t('manualSummaryAdd');
-      $('btnManualCancel').classList.add('hidden');
-      $('manualEditBar').classList.add('hidden');
-    }
+    var editing = !!state.editingId;
+    var c = editing ? (state.connections || []).filter(function (x) { return x.id === state.editingId; })[0] : null;
+    $('botAddTitle').textContent = editing
+      ? t('editBotTitle', { name: c ? connDisplayName(c) : state.editingId })
+      : t('addBotTitle');
+    $('manualEditBar').classList.toggle('hidden', !editing);
+    $('btnManualCancel').classList.toggle('hidden', !editing);
+    $('mSecret').placeholder = t(editing ? 'manualSecretEditPh' : 'manualSecretAddPh');
+    setAddMode(state.addMode);
   }
   function applyStaticI18n() {
     document.documentElement.lang = lang() === 'zh' ? 'zh-CN' : 'en';
@@ -838,38 +865,32 @@
     $('mName').value = ''; $('mBotId').value = ''; $('mSecret').value = '';
     $('mTarget').value = (state.config && state.config.orcaTarget) || 'default-agent';
     $('mEnabled').checked = true;
-    $('manualSummary').textContent = t('manualSummaryAdd');
-    $('btnManualCancel').classList.add('hidden');
-    $('manualEditBar').classList.add('hidden');
-    var card = $('manualCard');
-    if (card) card.open = false;
     showBanner($('manualErr'), '', 'err');
+    showBanner($('botAddOk'), '', 'ok');
+    updateManualLabels();
   }
-  function beginNewConnection() {
+  function beginNewConnection(mode) {
+    if (mode) state.addMode = mode;
     resetManual();
-    var card = $('manualCard');
-    card.open = true;
-    $('manualEditBar').classList.add('hidden');
-    $('manualSummary').textContent = t('manualSummaryAdd');
-    card.scrollIntoView({ block: 'nearest' });
-    $('mName').focus();
+    $('botAddCard').scrollIntoView({ block: 'nearest' });
+    if (state.addMode === 'manual') $('mName').focus();
+    else $('btnQrStart').focus();
   }
   function editConnection(id) {
     var c = (state.connections || []).filter(function (x) { return x.id === id; })[0];
     if (!c) return;
+    stopQr();
     state.editingId = id;
-    var name = connDisplayName(c);
-    $('mName').value = name;
+    $('mName').value = connDisplayName(c);
     $('mBotId').value = c.botId || '';
     $('mSecret').value = '';
     $('mTarget').value = c.target || '';
     $('mEnabled').checked = !!c.enabled;
-    $('manualSummary').textContent = t('manualSummaryEdit', { name: name });
-    $('btnManualCancel').classList.remove('hidden');
-    $('manualEditBar').classList.remove('hidden');
     showBanner($('manualErr'), '', 'err');
-    $('manualCard').open = true;
-    $('manualCard').scrollIntoView({ block: 'nearest' });
+    showBanner($('botAddOk'), '', 'ok');
+    updateManualLabels();
+    $('botAddCard').scrollIntoView({ block: 'nearest' });
+    $('mName').focus();
   }
   function saveManual() {
     showBanner($('manualErr'), '', 'err');
@@ -886,6 +907,7 @@
       if (!res || !res.ok) throw new Error((res && res.error) || t('saveFailed'));
       resetManual();
       state.hint = t('connectionSaved');
+      showBanner($('botAddOk'), t('connectionSaved'), 'ok');
       return loadConnectionsAndConfig().then(function () { return refreshHeaderOnly(); });
     }).catch(function (e) { showBanner($('manualErr'), e && e.message ? e.message : String(e), 'err'); })
       .then(function () { setBusy(false); renderHeader(); renderMessages(); });
@@ -896,6 +918,9 @@
   function stopQr() {
     if (state.qrTimer) { clearInterval(state.qrTimer); state.qrTimer = null; }
     state.qr = null;
+    $('qrBox').classList.add('hidden');
+    $('bindForm').classList.add('hidden');
+    $('qrSvg').innerHTML = '';
     setQrButton('qrGenerate', false);
   }
   function pollQr() {
@@ -929,6 +954,7 @@
   function startQr() {
     showBanner($('qrErr'), '', 'err');
     showBanner($('qrCardErr'), '', 'err');
+    showBanner($('botAddOk'), '', 'ok');
     if (state.editingId) resetManual();
     stopQr();
     $('bindForm').classList.add('hidden');
@@ -955,9 +981,8 @@
   function cancelQr() {
     var qrId = state.qr && state.qr.qrId;
     stopQr();
-    $('qrBox').classList.add('hidden');
-    $('bindForm').classList.add('hidden');
-    $('qrSvg').innerHTML = '';
+    showBanner($('qrErr'), '', 'err');
+    showBanner($('qrCardErr'), '', 'err');
     if (qrId) req('wecom.qr.cancel', { qrId: qrId }).catch(function () {});
   }
   function saveQrConnection() {
@@ -975,8 +1000,9 @@
     req('wecom.connection.save', body).then(function (res) {
       if (!res || !res.ok) throw new Error((res && res.error) || t('saveFailed'));
       cancelQr();
-      $('qrName').value = ''; $('qrTarget').value = '';
+      resetManual();
       state.hint = t('botConnected');
+      showBanner($('botAddOk'), t('botConnected'), 'ok');
       return loadConnectionsAndConfig().then(function () { return refreshHeaderOnly(); });
     }).catch(function (e) { showBanner($('qrErr'), e && e.message ? e.message : String(e), 'err'); })
       .then(function () { $('btnQrSave').disabled = false; renderHeader(); renderMessages(); });
@@ -1128,8 +1154,26 @@
       .then(function () { $('btnClear').disabled = false; });
   });
   $('btnBotRefresh').addEventListener('click', function () { loadConnectionsAndConfig(); });
-  $('btnAddManual').addEventListener('click', beginNewConnection);
-  $('btnManualNew').addEventListener('click', beginNewConnection);
+  $('btnAddManual').addEventListener('click', function () { beginNewConnection(); });
+  $('btnManualNew').addEventListener('click', function () { beginNewConnection('manual'); });
+  Array.prototype.forEach.call(document.querySelectorAll('.mode-tab'), function (btn) {
+    btn.addEventListener('click', function () {
+      if (state.editingId) return;
+      var nextMode = btn.getAttribute('data-add-mode') === 'manual' ? 'manual' : 'qr';
+      if (nextMode === state.addMode) return;
+      if (state.addMode === 'qr' && state.qr) cancelQr();
+      showBanner($('botAddOk'), '', 'ok');
+      showBanner($('manualErr'), '', 'err');
+      state.addMode = nextMode;
+      updateManualLabels();
+      if (state.addMode === 'manual') $('mName').focus();
+      else $('btnQrStart').focus();
+    });
+  });
+  ['mName', 'mBotId', 'mSecret', 'mTarget', 'mEnabled'].forEach(function (id) {
+    $(id).addEventListener('input', function () { showBanner($('botAddOk'), '', 'ok'); });
+    $(id).addEventListener('change', function () { showBanner($('botAddOk'), '', 'ok'); });
+  });
   $('btnQrStart').addEventListener('click', startQr);
   $('btnQrCancel').addEventListener('click', cancelQr);
   $('btnQrSave').addEventListener('click', saveQrConnection);

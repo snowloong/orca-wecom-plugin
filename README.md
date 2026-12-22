@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.16.2** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.16.3** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCom (企业微信) API-mode long connections (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 
@@ -293,9 +293,10 @@ Messages tab:
 
 Bot connections tab:
 
-- Lists every bot connection with status pill (connected / offline / connecting / disabled), masked BotID, target, handled count, error line, and actions (连接/启用并连接, 重连, 断开, 编辑, 删除).
-- **扫码新建 API 模式机器人**: click 生成二维码 to call the WeCom QR flow; the QR is generated locally as SVG (white quiet zone), the panel polls status every 2s, then asks for a connection name + handoff target and saves the bot. The secret is returned only to the worker and stored with mode `0600`; it is never shown again.
-- **手动添加 / 编辑连接**: name, BotID, Secret (password input, blank keeps existing when editing), target, enabled. Duplicate BotIDs are rejected. Environment-credential connections are marked `环境凭据`; deleting the last explicit connection persists an empty `orcaConnections` list.
+- Lists every bot connection with status pill (connected / offline / connecting / disabled), masked BotID, target, handled count, error line, and actions (Connect / Enable & connect, Reconnect, Disconnect, Edit, Delete). You can keep adding and running multiple bots; each connection has its own long connection, secret, status and counters, persisted in `orcaConnections` + `secrets.json`.
+- **Add a bot connection** card with a mode switch at the top: **Scan QR code** or **Enter parameters manually**. The card stays available after saving so another bot can be added immediately; the connection header also has an **Add bot** shortcut.
+- Scan QR mode calls the WeCom QR flow; the QR is generated locally as SVG (white quiet zone), the panel polls status every 2s, then asks for a connection name + handoff target and saves the bot. The secret is returned only to the worker and stored with mode `0600`; it is never shown again.
+- Manual mode reuses the same add card for name, BotID, Secret (password input, blank keeps existing when editing), target and enabled. Editing an existing connection switches the card into edit mode with **Add a new one**; saving, cancelling or starting QR resets it back to add mode. Duplicate BotIDs are rejected. Environment-credential connections are marked `Environment credentials`; deleting the last explicit connection persists an empty `orcaConnections` list.
 
 Config tab:
 
