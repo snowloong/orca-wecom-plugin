@@ -4,7 +4,18 @@
 
 版本 **0.16.4** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
+![WeCom Bridge 面板与 Bot 配置](images/screenshot-bots.png)
+
 这是一个 Orca 的 `trusted-worker` 插件：它持有一个或多个企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
+
+---
+
+## 最新更新（v0.16.4）
+
+- **单一面板集成**：消息 / Bot 连接 / 配置都在同一个侧边栏面板；配置页改为紧凑分组表单，支持折叠分组、实时摘要和未保存修改提示。
+- **默认中英文跟随 Orca**：面板读取 Orca 界面语言 `orca.locale`，控件、空态、相对时间、二维码状态和错误提示全部国际化；worker 的流式卡片、通知、状态栏、handoff 提示词、扫码错误和旧账本内容通过 `wecom.locale.set` 保持一致，支持 `language: auto | zh | en` 覆盖。
+- **多 Bot 添加流程**：统一的「添加 Bot 连接」卡片顶部可切换 **二维码扫码** / **手动填写参数**。保存后卡片仍保留，可以继续添加多个 Bot；每个 Bot 拥有独立长连接、Secret、状态、目标和计数，通过 `orcaConnections` + `secrets.json` 持久化。
+- **主按钮清晰可见**：主按钮使用固定的高对比度蓝色；**生成二维码** 是模式切换下方的全宽按钮，扫码会话期间变为 **重新生成二维码**，进度与错误直接显示在卡片内并支持取消。
 
 ---
 
@@ -106,9 +117,20 @@ orca plugin restart <plugin-key> --json
 
 ## 4. 首次配置
 
-### 4.1 企业微信机器人凭据
+### 4.1 添加企业微信 Bot 凭据
 
-在启动 Orca 的环境里导出 `WECOM_BOT_ID` / `WECOM_BOT_SECRET`，或者写入 `~/.zshenv`（worker 启动时直接读取该文件）：
+#### 推荐：在 Orca 集成面板里直接添加 Bot（支持多个）
+
+1. 打开 **WeCom Bridge → Bot 连接（Bot connections）→ 添加 Bot 连接**。
+2. 在卡片顶部选择模式：
+   - **二维码扫码** — 点击全宽蓝色 **生成二维码**，用企业微信扫码后填写连接名称和派发目标，再点击 **保存并连接**。扫码会话期间按钮变为 **重新生成二维码**，进度和错误都显示在卡片内。
+   - **手动填写参数** — 填写连接名称、BotID、Secret、派发目标和是否启用，然后点击 **保存连接**。
+3. 需要多个 Bot 时重复以上步骤即可。保存后添加卡片仍然保留，连接标题栏的 **添加 Bot** 快捷按钮也能跳回添加卡片。每个连接独立持有长连接、Secret、状态、目标和计数。
+4. Secret 只保存在本机 `~/.wecom-bridge/secrets.json`（`0600`），不会回传面板或写入日志；同一 BotID 不能重复添加。
+
+#### 可选的环境变量兜底（单连接兼容模式）
+
+在没有配置过 `orcaConnections` 时，worker 可以从启动 Orca 的环境变量或 `~/.zshenv`（启动时直接读取）初始化一个 `Environment credentials` 连接：
 
 ```sh
 # ~/.zshenv
@@ -118,7 +140,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 
 - 支持双引号和单引号，注释行会被忽略。
 - 环境变量优先于 `~/.zshenv`。
-- 修改凭据后需要重载/重启插件（`orca plugin dev reload . --json` 或 `orca plugin restart <plugin-key> --json`）。
+- 修改环境凭据后需要重载/重启插件（`orca plugin dev reload . --json` 或 `orca plugin restart <plugin-key> --json`）。在面板添加的多个 Bot 使用 `orcaConnections` + `secrets.json`，不依赖环境变量。
 
 ### 4.2 插件配置：`~/.wecom-bridge/config.json`
 
@@ -295,12 +317,14 @@ Bot 连接页签：
 
 - 列出全部 Bot 连接：状态徽标（已连接/离线/连接中/已停用）、脱敏 BotID、派发目标、已派发数、错误信息，以及操作按钮（连接/启用并连接、重连、断开、编辑、删除）。支持持续添加并同时运行多个 Bot；每个连接独立持有长连接、密钥、状态和计数，通过 `orcaConnections` + `secrets.json` 持久化。
 - **添加 Bot 连接**卡片顶部提供模式切换：**二维码扫码** / **手动填写参数**。保存后卡片仍然保留，可以立即继续添加下一个 Bot；连接标题栏也有「添加 Bot」快捷按钮。
-- 扫码模式调用企业微信扫码流程，本地生成 SVG 二维码（带白色静区），每 2 秒轮询状态；扫码成功后填写连接名称和派发目标即可保存。Secret 只由 worker 接收并以 `0600` 写入密钥文件，不会回显。
+- 扫码模式调用企业微信扫码流程，本地生成 SVG 二维码（带白色静区），每 2 秒轮询状态；扫码成功后填写连接名称和派发目标即可保存。**生成二维码** 是模式切换下方的全宽主按钮，生成中显示进行中文案，会话进行中变为 **重新生成二维码**，取消/失败后恢复；进度和错误直接显示在卡片内。Secret 只由 worker 接收并以 `0600` 写入密钥文件，不会回显。
 - 手动模式复用同一张添加卡片，填写连接名称、BotID、Secret（密码框，编辑时留空表示保持原值）、派发目标和是否启用。编辑已有连接时卡片切换为编辑模式并提供「改为添加新连接」；保存、取消或开始扫码后都会恢复添加状态。重复 BotID 会被拒绝；环境凭据连接会标记「Environment credentials」；删除最后一个显式连接时会持久化空的 `orcaConnections` 列表。
 
 配置页签：
 
-- 在同一面板保存配置：`orcaTarget`、`orcaWorktree`、`orcaPluginDir`、`dataDir`、媒体重试次数/退避、流式/派发/命令超时、附件保留天数、媒体上限、`orcaRoutes` JSON 以及 `handoffPrompt` / `replyPrompt`。
+- 紧凑分组表单：先展示派发/工作区字段和分段式界面语言选择；媒体/重试/超时、路由和提示词是可折叠分组，标题带实时摘要（例如 `3× 重试 · 500 ms · 流式 8 分钟`、`1 条路由`、提示词自定义数量）。
+- 编辑后显示 `有未保存修改`，再次编辑会清掉旧的成功提示；页面顶部和底部都有保存按钮。
+- 在同一面板保存配置：`orcaTarget`、`orcaWorktree`、`orcaPluginDir`、`dataDir`、`language`、媒体重试次数/退避、流式/派发/命令超时、附件保留天数、媒体上限、`orcaRoutes` JSON 以及 `handoffPrompt` / `replyPrompt`。
 - Worker 会校验/clamp 数值并写入 `~/.wecom-bridge/config.json`；底部显示配置路径和插件版本。连接与工作区相关配置在下次重连/重启后完全生效（页签内也有说明）。
 
 ### 5.4 命令面板
@@ -413,8 +437,8 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 - `src/protocol.ts` — 面板/worker 共享请求与事件类型。
 - `src/wecom-client.ts` — 精简内置企业微信长连接客户端（认证、心跳、重连、流式回复回执、媒体解密）。
 - `src/wecom-qr.ts` — 企业微信扫码创建机器人协议客户端与解析；`src/qrcode.mjs` — 本地 SVG 二维码矩阵生成（MIT，源自 qrcode-generator）。
-- `images/` — 插件市场封面与截图（`cover.png`、`screenshot-panel.png`、`screenshot-targets.png`）。
-- `src/worker.test.ts` / `src/wecom-client.test.ts` — `orca plugin test` 测试。
+- `images/` — 插件市场封面与截图（`cover.png`、`screenshot-panel.png`、`screenshot-targets.png`、`screenshot-bots.png` 展示集成配置页和 Bot 添加流程）。
+- `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` — `orca plugin test` 测试（15 项）。
 
 持久化状态（Orca 插件存储）：`dispatcher.v1`、`dispatched.v1`、`failed.v1`、`messages.v1`、`seen.v1`、`locale.v1`（最近一次上报的 Orca 语言；失败队列超过 200 KB 时另存溢写文件元数据）。
 

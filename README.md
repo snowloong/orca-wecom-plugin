@@ -4,7 +4,18 @@ English | [简体中文](./README.zh-CN.md)
 
 Version **0.16.4** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
+![WeCom Bridge panel and Bot configuration](images/screenshot-bots.png)
+
 A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCom (企业微信) API-mode long connections (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
+
+---
+
+## Latest changes (v0.16.4)
+
+- **Single integrated panel**: Messages / Bot connections / Configuration live in one sidebar panel; the Configuration tab is a compact grouped form with collapsible sections, live value summaries and unsaved-change feedback.
+- **Bilingual by default**: the panel reads Orca's UI locale (`orca.locale`); every label, empty state, relative time, QR status and error is translated. Worker streaming cards, notifications, status bar, handoff prompts, QR errors and legacy persisted notes follow the same language via `wecom.locale.set`; `language: auto | zh | en` can override it.
+- **Multi-bot add flow**: one **Add a bot connection** card with a top mode switch — **Scan QR code** or **Enter parameters manually**. It stays available after saving so more bots can be added; each bot has independent connection, secret, status, target and counters persisted in `orcaConnections` + `secrets.json`.
+- **Clear primary actions**: primary buttons use a fixed high-contrast blue, and **Generate QR code** is a full-width action under the mode switch; during an active QR session it becomes **Regenerate QR code**, with inline progress/errors and Cancel.
 
 ---
 
@@ -106,9 +117,20 @@ orca plugin restart <plugin-key> --json
 
 ## 4. First-time setup
 
-### 4.1 WeCom Bot credentials
+### 4.1 Add WeCom Bot credentials
 
-Export `WECOM_BOT_ID` and `WECOM_BOT_SECRET` in the environment that launches Orca, or put them in `~/.zshenv` (the worker reads that file directly at startup):
+#### Recommended: add bots in the integrated Orca panel (multi-bot supported)
+
+1. Open **WeCom Bridge → Bot connections → Add a bot connection**.
+2. Pick a mode at the top of the card:
+   - **Scan QR code** — click the full-width blue **Generate QR code** button, scan with WeCom, then fill in the connection name and dispatch target and click **Save and connect**. While a QR session is active the button reads **Regenerate QR code**; progress and errors stay inline in the card.
+   - **Enter parameters manually** — fill in the connection name, BotID, Secret, dispatch target and enabled state, then click **Save connection**.
+3. Repeat to add more bots. The add card stays available after saving, and the **Add bot** shortcut in the connection header jumps back to it. Each connection has its own long connection, secret, status, target and counters.
+4. Secrets are stored only in `~/.wecom-bridge/secrets.json` (mode `0600`) and are never returned to the panel or logs. The same BotID cannot be added twice.
+
+#### Optional environment fallback (single legacy connection)
+
+If `orcaConnections` has not been configured yet, the worker can seed one `Environment credentials` connection from `WECOM_BOT_ID` / `WECOM_BOT_SECRET` exported in the environment that launches Orca, or from `~/.zshenv` (read directly at startup):
 
 ```sh
 # ~/.zshenv
@@ -118,7 +140,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 
 - Both double and single quotes are supported; commented lines are ignored.
 - Environment variables take precedence over `~/.zshenv`.
-- After changing credentials, reload/restart the plugin (`orca plugin dev reload . --json` or `orca plugin restart <plugin-key> --json`).
+- After changing env credentials, reload/restart the plugin (`orca plugin dev reload . --json` or `orca plugin restart <plugin-key> --json`). Managed bots added in the panel use `orcaConnections` + `secrets.json` instead and do not need env vars.
 
 ### 4.2 Plugin configuration: `~/.wecom-bridge/config.json`
 
@@ -287,20 +309,22 @@ Header and live status:
 
 Messages tab:
 
-- Filter tabs **全部 (N) / 已送达 (N) / 失败 (N)** and a search box (msgId, sender, chat, state, target, connection, summary, note, parts).
-- Rows show state icon (green check delivered, amber warning only for failed rows, spinning sync processing), summary, and metadata: connection · chat · sender · state · relative time · target · note. Empty states are filter-aware.
-- Footer shows `更新于 <relative time>` and the last action/error hint.
+- Filter tabs **All (N) / Delivered (N) / Failed (N)** and a search box (msgId, sender, chat, state, target, connection, summary, note, parts).
+- Rows show state icon (green check delivered, amber warning only for failed rows, spinning sync processing), summary, and metadata: connection · chat · sender · state · relative time · target · note. Empty states are filter-aware; legacy notes/summaries are mapped when switching language.
+- Footer shows `Updated <relative time>` and the last action/error hint.
 
 Bot connections tab:
 
 - Lists every bot connection with status pill (connected / offline / connecting / disabled), masked BotID, target, handled count, error line, and actions (Connect / Enable & connect, Reconnect, Disconnect, Edit, Delete). You can keep adding and running multiple bots; each connection has its own long connection, secret, status and counters, persisted in `orcaConnections` + `secrets.json`.
 - **Add a bot connection** card with a mode switch at the top: **Scan QR code** or **Enter parameters manually**. The card stays available after saving so another bot can be added immediately; the connection header also has an **Add bot** shortcut.
-- Scan QR mode calls the WeCom QR flow; the QR is generated locally as SVG (white quiet zone), the panel polls status every 2s, then asks for a connection name + handoff target and saves the bot. The secret is returned only to the worker and stored with mode `0600`; it is never shown again.
+- Scan QR mode calls the WeCom QR flow; the QR is generated locally as SVG (white quiet zone), the panel polls status every 2s, then asks for a connection name + handoff target and saves the bot. **Generate QR code** is a full-width primary button directly under the mode switch; it shows generating state, becomes **Regenerate QR code** while a session is active, and restores after cancel/error. Progress and errors render inline in the card. The secret is returned only to the worker and stored with mode `0600`; it is never shown again.
 - Manual mode reuses the same add card for name, BotID, Secret (password input, blank keeps existing when editing), target and enabled. Editing an existing connection switches the card into edit mode with **Add a new one**; saving, cancelling or starting QR resets it back to add mode. Duplicate BotIDs are rejected. Environment-credential connections are marked `Environment credentials`; deleting the last explicit connection persists an empty `orcaConnections` list.
 
 Config tab:
 
-- Save configuration from the same panel: `orcaTarget`, `orcaWorktree`, `orcaPluginDir`, `dataDir`, media retry attempts/delay, stream/handoff/command timeouts, retention days, media size cap, `orcaRoutes` JSON and `handoffPrompt` / `replyPrompt`.
+- A compact grouped settings page: dispatch/workspace fields and the segmented interface-language control first; media/retries/timeouts, routing and prompts are collapsible sections with live summaries (for example `3× retry · 500 ms · 8m stream`, `1 route(s)`, prompt customization count).
+- Editing marks `Unsaved changes`; success banners clear on the next edit. Save actions sit at the top and bottom of the page.
+- Save configuration from the same panel: `orcaTarget`, `orcaWorktree`, `orcaPluginDir`, `dataDir`, `language`, media retry attempts/delay, stream/handoff/command timeouts, retention days, media size cap, `orcaRoutes` JSON and `handoffPrompt` / `replyPrompt`.
 - Values are validated/clamped by the worker and written to `~/.wecom-bridge/config.json`; the footer shows the config path and plugin version. Connection and workspace changes apply on the next reconnect/restart, as noted in the tab.
 
 ### 5.4 Command palette
@@ -413,8 +437,8 @@ Repository layout:
 - `src/protocol.ts` — shared request/event typings.
 - `src/wecom-client.ts` — minimal built-in WeCom long-connection client (auth, heartbeat, reconnect, stream reply acks, media decrypt).
 - `src/wecom-qr.ts` — WeCom scan-to-create-bot protocol client/parsers; `src/qrcode.mjs` — vendored MIT QR generator (local SVG matrix).
-- `images/` — marketplace cover and screenshots (`cover.png`, `screenshot-panel.png`, `screenshot-targets.png`).
-- `src/worker.test.ts` / `src/wecom-client.test.ts` — tests run by `orca plugin test`.
+- `images/` — marketplace cover and screenshots (`cover.png`, `screenshot-panel.png`, `screenshot-targets.png`, `screenshot-bots.png` showing the integrated configuration + Bot add flow).
+- `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` — tests run by `orca plugin test` (15 tests).
 
 Persistent state in Orca plugin storage: `dispatcher.v1`, `dispatched.v1`, `failed.v1`, `messages.v1`, `seen.v1`, `locale.v1` (last reported Orca locale; plus spill file metadata when the failed queue exceeds 200 KB).
 
