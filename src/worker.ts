@@ -38,7 +38,10 @@ type WecomFrame = {
 }
 
 export type BotRoute = {
-  bot: string
+  /** Legacy bot name; equivalent to target: bot:<bot> */
+  bot?: string
+  /** Any Orca mail target: bot:<name> | dispatch:<id> | workspace worker:<id> | run:<id> | term_<handle> | orca_session_id:<id> | default-agent */
+  target?: string
   chatId?: string
   userId?: string
 }
@@ -65,6 +68,7 @@ type FailedMessage = {
   where: string
   who: string
   bot: string
+  target?: string
   rawFrame: unknown
   error: string
   mediaErrors: string[]
@@ -126,7 +130,7 @@ const MESSAGES_KEY = 'messages.v1'
 const MAX_MESSAGES = 50
 const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
-export const PLUGIN_VERSION = '0.10.0'
+export const PLUGIN_VERSION = '0.11.0'
 
 type RuntimeSettings = {
   dataDir: string
@@ -188,24 +192,182 @@ const CHILD_PATH = [
 ].join(':')
 
 const cfg = {
-  bot: 'Task-PRD-Wecom_bot',
+  bot: '',
+  target: '',
   workspaceId: '',
   pluginDir: '',
   routes: [] as BotRoute[],
 }
 
-/** 路由优先级：chatId 命中 → userId 命中 → 默认 bot（保持 v0.7 行为） */
-export function pickRouteBot(routes: BotRoute[], defaultBot: string, chatId: string, userId: string): string {
-  for (const route of routes) {
-    if (!route?.bot) continue
-    if (route.chatId && route.chatId === chatId) return route.bot
-    if (route.userId && route.userId === userId) return route.bot
-  }
-  return defaultBot
+function routeTargetOf(route: BotRoute): string {
+  const target = String(route?.target ?? '').trim()
+  if (target) return target
+  const bot = String(route?.bot ?? '').trim()
+  return bot ? `bot:${bot}` : ''
 }
 
-function resolveBot(_isGroup: boolean, chatId: string, userId: string): string {
-  return pickRouteBot(cfg.routes, cfg.bot, chatId, userId)
+/** 路由优先级：chatId 命中 → userId 命中 → 默认目标（保持 v0.7 路由语义） */
+export function pickRouteTarget(routes: BotRoute[], defaultTarget: string, chatId: string, userId: string): string {
+  for (const route of routes) {
+    const target = routeTargetOf(route)
+    if (!target) continue
+    if (route.chatId && route.chatId === chatId) return target
+    if (route.userId && route.userId === userId) return target
+  }
+  return defaultTarget
+}
+
+/** Legacy helper: returns a bot label for tests/old callers */
+export function pickRouteBot(routes: BotRoute[], defaultBot: string, chatId: string, userId: string): string {
+  const spec = pickRouteTarget(routes, defaultBot ? `bot:${defaultBot}` : '', chatId, userId)
+  return spec.startsWith('bot:') ? spec.slice(4) : spec
+}
+
+export function isDefaultAgentSpec(spec: string): boolean {
+  return ['auto', 'agent', 'default', 'default-agent', 'default_agent', 'defaultagent'].includes(
+    String(spec ?? '').trim().toLowerCase()
+  )
+}
+
+export function normalizeTargetAddress(value: string): string {
+  const raw = String(value ?? '').trim()
+  if (!raw) return ''
+  if (/^worker:/i.test(raw)) return `dispatch:${raw.slice(7).trim()}`
+  if (/^session:/i.test(raw)) return `orca_session_id:${raw.slice(8).trim()}`
+  if (/^(terminal|term):/i.test(raw)) {
+    const rest = raw.slice(raw.indexOf(':') + 1).trim()
+    return rest.startsWith('term_') ? rest : `term_${rest}`
+  }
+  if (raw.startsWith('term_') || /^(bot|dispatch|run|orca_session_id):/i.test(raw) || raw.startsWith('@')) return raw
+  return `bot:${raw}`
+}
+
+export function targetLabel(spec: string): string {
+  const raw = String(spec ?? '').trim()
+  if (!raw) return '未配置'
+  if (isDefaultAgentSpec(raw)) return 'default-agent'
+  const address = normalizeTargetAddress(raw)
+  return address.startsWith('bot:') ? address.slice(4) || address : address
+}
+
+export type AgentCandidate = {
+  terminalId?: string | null
+  sessionId?: string | null
+  state?: string
+  stateStartedAt?: number
+}
+
+/** Pick a live agent in the workspace as the default-agent target */
+export function pickDefaultAgentAddress(agents: AgentCandidate[]): string {
+  const list = agents.filter((a) => a && (a.terminalId || a.sessionId))
+  if (!list.length) return ''
+  const rank = (state?: string): number => (state === 'working' ? 0 : state === 'waiting' || state === 'blocked' ? 1 : 2)
+  list.sort((a, b) => rank(a.state) - rank(b.state) || (b.stateStartedAt ?? 0) - (a.stateStartedAt ?? 0))
+  for (const a of list) {
+    if (a.terminalId) {
+      const handle = String(a.terminalId)
+      return handle.startsWith('term_') ? handle : `term_${handle}`
+    }
+    if (a.sessionId) return `orca_session_id:${a.sessionId}`
+  }
+  return ''
+}
+
+function defaultTargetSpec(): string {
+  const target = cfg.target.trim()
+  if (target) return target
+  return cfg.bot.trim() ? `bot:${cfg.bot.trim()}` : ''
+}
+
+function resolveTargetSpec(_isGroup: boolean, chatId: string, userId: string): string {
+  return pickRouteTarget(cfg.routes, defaultTargetSpec(), chatId, userId)
+}
+
+async function resolveDefaultAgentAddress(): Promise<string> {
+  const parseAgents = (raw: string): Record<string, unknown>[] => {
+    try {
+      const parsed = JSON.parse(raw) as { result?: { agents?: unknown } }
+      return Array.isArray(parsed?.result?.agents)
+        ? (parsed.result.agents as unknown[]).filter((a): a is Record<string, unknown> => typeof a === 'object' && a !== null)
+        : []
+    } catch {
+      return []
+    }
+  }
+  let out = ''
+  try {
+    out = await run(['orca', 'agent', 'list', '--json'], Math.min(settings.commandTimeoutMs, 30000))
+  } catch (e) {
+    throw new Error(`读取默认 agent 失败: ${clampLog(e, 180)}`)
+  }
+  const all = parseAgents(out)
+  const ws = cfg.workspaceId.replace(/^id:/, '')
+  let candidates = ws
+    ? all.filter((a) => typeof a.worktreeId === 'string' && a.worktreeId.replace(/^id:/, '') === ws)
+    : all
+  if (!candidates.length) {
+    const activeOut = await run(['orca', 'agent', 'list', '--worktree', 'active', '--json'], Math.min(settings.commandTimeoutMs, 30000)).catch(
+      () => ''
+    )
+    if (activeOut) candidates = parseAgents(activeOut)
+  }
+
+  let terminals: Record<string, unknown>[] = []
+  if (candidates.some((a) => a.kind === 'terminal')) {
+    const tout = await run(['orca', 'terminal', 'list', '--json'], Math.min(settings.commandTimeoutMs, 30000)).catch(() => '')
+    if (tout) {
+      try {
+        const parsed = JSON.parse(tout) as { result?: { terminals?: unknown } }
+        terminals = Array.isArray(parsed?.result?.terminals)
+          ? (parsed.result.terminals as unknown[]).filter((t): t is Record<string, unknown> => typeof t === 'object' && t !== null)
+          : []
+      } catch {}
+    }
+  }
+
+  const mapped: AgentCandidate[] = []
+  for (const agent of candidates) {
+    const state = typeof agent.state === 'string' ? agent.state : ''
+    const at = typeof agent.updatedAt === 'number' ? agent.updatedAt : 0
+    if (agent.kind === 'terminal') {
+      let handle = typeof agent.handle === 'string' ? agent.handle : ''
+      const paneKey = typeof agent.paneKey === 'string' ? agent.paneKey : ''
+      if (!handle && paneKey) {
+        const found = terminals.find((t) => typeof t.handle === 'string' && `${String(t.tabId ?? '')}:${String(t.leafId ?? '')}` === paneKey)
+        if (found) handle = String(found.handle)
+      }
+      if (!handle && typeof agent.title === 'string') {
+        const found = terminals.find(
+          (t) =>
+            typeof t.handle === 'string' &&
+            t.title === agent.title &&
+            (!agent.worktreeId || !t.worktreeId || t.worktreeId === agent.worktreeId)
+        )
+        if (found) handle = String(found.handle)
+      }
+      if (handle) mapped.push({ terminalId: handle, state, stateStartedAt: at })
+      continue
+    }
+    if (typeof agent.orcaSessionId === 'string' && agent.orcaSessionId) {
+      mapped.push({ sessionId: agent.orcaSessionId, state, stateStartedAt: at })
+    }
+  }
+  const address = pickDefaultAgentAddress(mapped)
+  if (!address) {
+    throw new Error('当前工作区没有可用 agent；请打开默认 agent 或配置 orcaTarget（如 bot:<name> / dispatch:<id> / orca_session_id:<id> / term_<handle>）')
+  }
+  return address
+}
+
+async function resolveSendTarget(spec: string): Promise<{ address: string; label: string }> {
+  const raw = String(spec ?? '').trim()
+  if (!raw) throw new Error('未配置 Orca 目标（orcaTarget / orcaBot / orcaRoutes）')
+  if (isDefaultAgentSpec(raw)) {
+    const address = await resolveDefaultAgentAddress()
+    return { address, label: address.startsWith('bot:') ? address.slice(4) : address }
+  }
+  const address = normalizeTargetAddress(raw)
+  return { address, label: address.startsWith('bot:') ? address.slice(4) : address }
 }
 
 function clampLog(value: unknown, max = 220): string {
@@ -344,9 +506,11 @@ function enqueueWrite(key: string, task: () => Promise<void>): Promise<void> {
 }
 
 function statusSnapshot() {
+  const target = defaultTargetSpec()
   return {
     ...status,
-    bot: cfg.bot,
+    bot: target ? targetLabel(target) : cfg.bot,
+    target,
     dispatcher: dispatcherHandle,
     workspaceId: cfg.workspaceId,
     queued: inboundQueue.length,
@@ -815,7 +979,7 @@ async function updateStatusBar(visible = true): Promise<void> {
       tooltip: status.connected
         ? failed > 0
           ? `${failed} failed message(s): ${status.lastMediaError || status.lastError || 'open WeCom Bridge panel'}`
-          : `dispatcher → ${cfg.bot}`
+          : `dispatcher → ${targetLabel(defaultTargetSpec())}`
         : status.lastError || 'not connected',
       visible,
     })
@@ -925,7 +1089,7 @@ function replyFileFor(msgId: string): string {
 
 /** 把一条企微消息作为 handoff 交给 bot */
 async function handoffTo(payload: {
-  bot: string
+  target: string
   chatId: string
   where: string
   who: string
@@ -933,6 +1097,7 @@ async function handoffTo(payload: {
   msgId: string
 }): Promise<string> {
   if (!dispatcherHandle) throw new Error('派发终端未就绪')
+  const resolvedTarget = await resolveSendTarget(payload.target)
   await mkdir(dirs.replies, { recursive: true, mode: 0o700 }).catch(() => {})
   const subject = `${payload.where}·${payload.who}：${payload.text.slice(0, 40) || '(空消息)'}`
   const replyFile = replyFileFor(payload.msgId)
@@ -967,7 +1132,9 @@ async function handoffTo(payload: {
     '图片请用 view_image 查看、文件请实际读取（PDF 用 pdftotext、Office 用 zipfile 读 XML、文本直接读）；读不到就说明具体缺失，不要猜。',
   ].join('\n')
   const templateVars: Record<string, string> = {
-    bot: payload.bot,
+    bot: resolvedTarget.label,
+    target: resolvedTarget.address,
+    targetLabel: resolvedTarget.label,
     chatId: payload.chatId,
     where: payload.where,
     who: payload.who,
@@ -987,7 +1154,7 @@ async function handoffTo(payload: {
     [
       'orca', 'orchestration', 'send',
       '--from', dispatcherHandle,
-      '--to', `bot:${payload.bot}`,
+      '--to', resolvedTarget.address,
       '--type', 'handoff',
       '--subject', subject,
       '--body', body,
@@ -1067,7 +1234,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
     status.connected = true
     status.lastError = ''
     status.since = Date.now()
-    orca.log(`WeCom 已连接，派发目标 bot:${cfg.bot}`)
+    orca.log(`WeCom 已连接，派发目标 ${defaultTargetSpec() || '(未配置)'}`)
     void updateStatusBar()
     broadcastStatus()
   })
@@ -1098,11 +1265,12 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
       who: string
     }
   ): Promise<void> => {
+    const where = meta.isGroup ? '群聊' : '单聊'
+    const targetSpec = resolveTargetSpec(meta.isGroup, meta.chatId, meta.userId)
+    const targetDisplay = targetLabel(targetSpec)
     try {
       const { isGroup, userId, msgId, parts, who } = meta
       const chatId = meta.chatId
-      const where = isGroup ? '群聊' : '单聊'
-      const bot = resolveBot(isGroup, chatId, userId)
 
       const { text, mediaErrors } = await renderInbound(parts, msgId)
       if (!text) {
@@ -1119,7 +1287,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           parts: describeParts(parts),
           state: 'failed',
           note: '消息内容为空，已跳过',
-          bot,
+          bot: targetDisplay,
           mediaErrors: [],
         })
         await finishStream(msgId, chatId, '消息内容为空，未处理。')
@@ -1138,9 +1306,9 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
       pushDispatched(item)
 
       try {
-        const receipt = await handoffTo({ bot, chatId, where, who, text, msgId })
+        const receipt = await handoffTo({ target: targetSpec, chatId, where, who, text, msgId })
         item.ok = true
-        item.note = `→ ${bot}（${receipt}）${mediaErrors.length ? '；媒体获取失败已入失败队列' : ''}`
+        item.note = `→ ${targetDisplay}（${receipt}）${mediaErrors.length ? '；媒体获取失败已入失败队列' : ''}`
         pushDispatched(item)
         status.handled += 1
         void updateStatusBar()
@@ -1156,8 +1324,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           summary: partsSummary(parts),
           parts: describeParts(parts),
           state: mediaErrors.length ? 'failed' : 'delivered',
-          note: mediaErrors.length ? `媒体下载失败: ${mediaErrors.join('; ')}` : `→ ${bot}（${receipt}）`,
-          bot,
+          note: mediaErrors.length ? `媒体下载失败: ${mediaErrors.join('; ')}` : `→ ${targetDisplay}（${receipt}）`,
+          bot: targetDisplay,
           mediaErrors,
         })
         if (mediaErrors.length) {
@@ -1169,7 +1337,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
             userId,
             where,
             who,
-            bot,
+            bot: targetDisplay,
+            target: targetSpec,
             rawFrame: raw,
             error: 'media failed',
             mediaErrors,
@@ -1178,11 +1347,11 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         } else {
           removeFailed(msgId)
         }
-        await updateStream(msgId, chatId, `已交给 ${bot} 处理，正在等待回复…`)
+        await updateStream(msgId, chatId, `已交给 ${targetDisplay} 处理，正在等待回复…`)
         await orca.host
           .call('notifications.show', {
             title: `WeCom · ${who}`,
-            body: `已交给 ${bot}: ${text.replace(/\s+/g, ' ').slice(0, 90)}`,
+            body: `已交给 ${targetDisplay}: ${text.replace(/\s+/g, ' ').slice(0, 90)}`,
           })
           .catch(() => {})
       } catch (e) {
@@ -1202,7 +1371,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           parts: describeParts(parts),
           state: 'failed',
           note: item.note,
-          bot,
+          bot: targetDisplay,
           mediaErrors,
         })
         rememberFailed({
@@ -1213,7 +1382,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           userId,
           where,
           who,
-          bot,
+          bot: targetDisplay,
+          target: targetSpec,
           rawFrame: raw,
           error: item.note,
           mediaErrors,
@@ -1225,11 +1395,6 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
       const message = clampLog(e, 200) || 'unknown error'
       status.lastError = `处理消息失败: ${message}`
       orcaRef?.log(status.lastError)
-      const where = meta.isGroup ? '群聊' : '单聊'
-      let bot = cfg.bot
-      try {
-        bot = resolveBot(meta.isGroup, meta.chatId, meta.userId)
-      } catch {}
       upsertMessage({
         id: `${meta.msgId}-${Date.now()}`,
         msgId: meta.msgId,
@@ -1243,7 +1408,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         parts: describeParts(meta.parts),
         state: 'failed',
         note: status.lastError,
-        bot,
+        bot: targetDisplay,
         mediaErrors: [],
       })
       rememberFailed({
@@ -1254,7 +1419,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         userId: meta.userId,
         where,
         who: meta.who,
-        bot,
+        bot: targetDisplay,
+        target: targetSpec,
         rawFrame: raw,
         error: status.lastError,
         mediaErrors: [],
@@ -1305,7 +1471,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
       parts: describeParts(parts),
       state: 'processing',
       note: '已接收，排队处理中',
-      bot: resolveBot(isGroup, chatId, userId),
+      bot: targetLabel(resolveTargetSpec(isGroup, chatId, userId)),
       mediaErrors: [],
     })
     enqueueInbound(chatId, async () => {
@@ -1344,10 +1510,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   try {
     const parsed: unknown = JSON.parse(await readFile(join(BRIDGE_DIR, 'config.json'), 'utf8'))
     const bot = readStringField(parsed, 'orcaBot')
+    const target = readStringField(parsed, 'orcaTarget')
     const worktree = readStringField(parsed, 'orcaWorktree')
     const pluginDir = readStringField(parsed, 'orcaPluginDir')
     const dataDir = readStringField(parsed, 'dataDir')
     if (bot) cfg.bot = bot
+    if (target) cfg.target = target
     if (dataDir) applyDataDir(dataDir)
     settings.mediaRetryAttempts = clampSetting(readNumberField(parsed, 'mediaRetryAttempts'), settings.mediaRetryAttempts, 1, 10)
     settings.mediaRetryDelayMs = clampSetting(readNumberField(parsed, 'mediaRetryDelayMs'), settings.mediaRetryDelayMs, 0, 60000)
@@ -1373,9 +1541,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     cfg.routes = rawRoutes
       .map((entry) => {
         const routeBot = readStringField(entry, 'bot')
+        const routeTarget = readStringField(entry, 'target')
         const chatId = readStringField(entry, 'chatId')
         const userId = readStringField(entry, 'userId')
-        return routeBot && (chatId || userId) ? { bot: routeBot, ...(chatId ? { chatId } : {}), ...(userId ? { userId } : {}) } : null
+        const target = routeTarget || (routeBot ? `bot:${routeBot}` : '')
+        return target && (chatId || userId) ? { target, ...(chatId ? { chatId } : {}), ...(userId ? { userId } : {}) } : null
       })
       .filter((entry): entry is BotRoute => entry !== null)
     orca.log(`orcaRoutes=${cfg.routes.length}`)
@@ -1391,6 +1561,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       orca.log(`未配置 orcaWorktree，使用当前聚焦工作区 ${cfg.workspaceId}`)
     }
   }
+  orca.log(`默认派发目标: ${defaultTargetSpec() || '(未配置)'}`)
   orca.log(`回复目标顺序: ${replyTargets(cfg.pluginDir).join(' → ')}`)
   orca.log(
     `运行设置: dataDir=${dirs.data}, mediaRetry=${settings.mediaRetryAttempts}x${settings.mediaRetryDelayMs}ms, streamTimeout=${settings.streamTimeoutMs}ms, handoffTimeout=${settings.handoffTimeoutMs}ms, retention=${settings.inboxRetentionDays}d, maxMedia=${settings.maxMediaMB}MB`
@@ -1466,7 +1637,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         parts: typeof record.parts === 'string' ? record.parts : '',
         state: finalState,
         note,
-        bot: typeof record.bot === 'string' && record.bot ? record.bot : cfg.bot,
+        bot: typeof record.bot === 'string' && record.bot ? record.bot : targetLabel(defaultTargetSpec()),
         mediaErrors: Array.isArray(record.mediaErrors)
           ? record.mediaErrors.filter((item): item is string => typeof item === 'string')
           : [],
@@ -1515,7 +1686,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         userId: typeof record.userId === 'string' ? record.userId : '',
         where: typeof record.where === 'string' ? record.where : '',
         who: typeof record.who === 'string' ? record.who : '未知',
-        bot: typeof record.bot === 'string' && record.bot ? record.bot : cfg.bot,
+        bot: typeof record.bot === 'string' && record.bot ? record.bot : targetLabel(defaultTargetSpec()),
+        target:
+          typeof record.target === 'string' && record.target
+            ? record.target
+            : typeof record.bot === 'string' && record.bot
+              ? `bot:${record.bot}`
+              : defaultTargetSpec(),
         rawFrame: record.rawFrame,
         error: typeof record.error === 'string' ? record.error : '',
         mediaErrors: Array.isArray(record.mediaErrors)
@@ -1553,12 +1730,19 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       failed: failedQueue.map(({ rawFrame: _rawFrame, ...rest }) => rest),
     })
   )
-  orca.panels.handle('wecom.diagnostics', () =>
-    sanitize({
+  orca.panels.handle('wecom.diagnostics', async () => {
+    let defaultAgentTarget = ''
+    try {
+      defaultAgentTarget = await resolveDefaultAgentAddress()
+    } catch (e) {
+      defaultAgentTarget = `error: ${clampLog(e, 140)}`
+    }
+    return sanitize({
       plugin: 'wecom-bridge',
       version: PLUGIN_VERSION,
       generatedAt: new Date().toISOString(),
       status: statusSnapshot(),
+      defaultAgentTarget,
       queued: inboundQueue.length,
       active: activeInbound,
       activeChats: activeChatKeys.size,
@@ -1566,7 +1750,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       retrying: retryingFailed,
       seen: seenMsgIds.size,
       routes: cfg.routes.length,
-      bot: cfg.bot,
+      bot: defaultTargetSpec() ? targetLabel(defaultTargetSpec()) : cfg.bot,
+      target: defaultTargetSpec(),
       workspaceId: cfg.workspaceId,
       pluginDir: cfg.pluginDir || 'auto',
       replyTargets: replyTargets(cfg.pluginDir),
@@ -1586,7 +1771,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       recentMessages: messageLog.slice(0, 10),
       recentDispatched: dispatched.slice(0, 10),
     })
-  )
+  })
   orca.panels.handle('wecom.retryFailed', async () => {
     if (retryingFailed) {
       return sanitize({ ok: false, error: 'retry already in progress', total: 0, succeeded: 0, failed: 0, remaining: failedQueue.length })
@@ -1618,9 +1803,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             continue
           }
           const prefix = entry.dispatched ? '[重试补发] ' : ''
-          const bot = entry.bot || cfg.bot
+          const targetSpec = entry.target || (entry.bot ? `bot:${entry.bot}` : defaultTargetSpec())
+          const bot = entry.bot || targetLabel(targetSpec)
           const receipt = await handoffTo({
-            bot,
+            target: targetSpec,
             chatId: entry.chatId,
             where: entry.where || '会话',
             who: entry.who || '未知',
@@ -1680,7 +1866,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             parts: '',
             state: 'failed',
             note: `重试失败: ${entry.error}`,
-            bot: entry.bot || cfg.bot,
+            bot: entry.bot || targetLabel(entry.target || defaultTargetSpec()),
             mediaErrors: Array.isArray(entry.mediaErrors) ? entry.mediaErrors : [],
           })
         }
@@ -1750,7 +1936,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   await startClient(orca)
   await updateStatusBar()
   broadcastChanged()
-  orca.log(`worker ready: bot=${cfg.bot}, dispatcher=${dispatcherHandle || '(none)'}`)
+  orca.log(`worker ready: target=${defaultTargetSpec() || '(none)'}, dispatcher=${dispatcherHandle || '(none)'}`)
 }
 
 export async function deactivate(): Promise<void> {

@@ -288,7 +288,7 @@ export default function Panel() {
           Updated <RelativeTime at={at} muted />
         </Text>
         <Text muted size="xs">
-          {note || `Work happens in ${s?.bot || 'the bot'} chat`}
+          {note || `Work happens via ${s?.target || s?.bot || 'the target'}`}
         </Text>
       </Row>
     </Stack>

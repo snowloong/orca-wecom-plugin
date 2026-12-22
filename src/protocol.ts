@@ -7,8 +7,10 @@ export type WecomStatus = {
   lastError: string
   since: number
   handled: number
-  /** 派发目标 bot 名 */
+  /** 派发目标显示名（兼容旧字段：bot 名或目标地址） */
   bot: string
+  /** 派发目标原始配置（orcaTarget / orcaBot / 路由目标，如 bot:x / dispatch:id / default-agent） */
+  target?: string
   /** 派发终端 handle（orchestration send 的发送者身份） */
   dispatcher: string
   workspaceId: string

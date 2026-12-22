@@ -2,9 +2,9 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.10.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.11.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
-A trusted-worker plugin for [Orca](https://orca.dev) that holds the WeCom (企业微信) API-mode long connection (WebSocket) and hands every inbound message to an Orca Bot. The bot works in its own Orca chat and replies in the original WeCom conversation.
+A trusted-worker plugin for [Orca](https://orca.dev) that holds the WeCom (企业微信) API-mode long connection (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 
 ---
 
@@ -18,10 +18,10 @@ WeCom long connection (WebSocket) ── held by this plugin worker
         │  parse text / image / mixed / file / video / voice transcript
         │  download + decrypt media into ~/.wecom-bridge/inbox/<msgId>/
         ▼
-orca orchestration send --from <dispatcher terminal> --to bot:<name> --type handoff
+orca orchestration send --from <dispatcher terminal> --to <orcaTarget> --type handoff
         │
         ▼
-Orca Bot (e.g. wecom-bot) handles the message in its own chat
+Orca target (Bot / worker / agent) handles the message
         │
         ├─ A (recommended) write reply to ~/.wecom-bridge/replies/<msgId>.md
         │   then call wecom.reply → finishes the WeCom streaming card
@@ -34,6 +34,7 @@ WeCom user sees the reply (streaming card finished or a normal message)
 Key properties:
 
 - **One long connection**: this worker is the only holder of the API-mode bot connection.
+- **Target-agnostic handoff**: `orcaTarget` accepts a Bot (`bot:<name>`), a worker (`dispatch:<id>` / `worker:<id>`), a coordinator Run (`run:<id>`), a chat agent (`orca_session_id:<id>` / `session:<id>`), a terminal agent (`term_<handle>` / `terminal:<handle>`), or `default-agent` (resolves the most active open agent in the dispatcher workspace at handoff time). Legacy `orcaBot` and `orcaRoutes[].bot` still work.
 - **Inbound parsing**: text, image, mixed (ordered text/image/file/video), file, video, voice transcript.
 - **Media handling**: downloads and decrypts via the SDK (`url + aeskey`, 3 attempts with backoff, no ambiguous cache fallback), 200 MB cap, filename sanitization, signature-based extension sniffing, `0600` files in `0700` directories.
 - **Durability**: persistent `msgid` dedupe (24 h) marked after processing; failed-message queue (last 50 raw frames, spills to `~/.wecom-bridge/failed/` when > 200 KB) restored on restart; message ledger persisted in Orca plugin storage; interrupted `processing` rows are closed as failed on restart.
@@ -48,7 +49,7 @@ Key properties:
 
 - **Orca** `>= 1.4.259` with plugins enabled (Settings → Plugins → Turn on plugins).
 - **WeCom API-mode AI Bot** (智能机器人, long-connection/API mode): `Bot ID` and `Secret` from the WeCom admin console.
-- **An Orca Bot** reachable through `orca orchestration` (for example `wecom-bot`). The handoff is delivered as `bot:<name>`.
+- **An Orca target** reachable through `orca orchestration send`: a Bot (`bot:<name>`), a worker (`dispatch:<id>`), a Run (`run:<id>`), a chat/terminal agent, or an open default agent in the dispatcher workspace. Configure via `orcaTarget` / `orcaRoutes[].target` (legacy `orcaBot` maps to `bot:<name>`).
 - **Orca CLI** `orca` executable on the host, plus `wecom-cli` installed and authorized if you use the fallback reply path, and `python3` for the recommended `wecom.reply` command.
 - **Config file** at `~/.wecom-bridge/config.json` (see below). The worker logs `configError` in the panel when it is missing or unreadable.
 
@@ -124,23 +125,55 @@ Create `~/.wecom-bridge/config.json` (the folder is readable by your user; the p
 
 ```json
 {
-  "orcaBot": "wecom-bot",
+  "orcaTarget": "default-agent",
   "orcaWorktree": "id:<workspace-id>::<workspace-path>",
   "orcaRoutes": [
-    { "chatId": "<group-chat-id>", "bot": "some-bot" },
-    { "userId": "<user-userid>", "bot": "some-bot" }
+    { "chatId": "<group-chat-id>", "target": "bot:some-bot" },
+    { "userId": "<user-userid>", "target": "dispatch:<dispatch-id>" }
   ]
 }
 ```
 
 | Field | Required | Description |
 | --- | --- | --- |
-| `orcaBot` | Yes | Default Orca Bot name used when no route matches. If omitted the legacy default `Task-PRD-Wecom_bot` is used. |
+| `orcaTarget` | Required unless `orcaBot`/route targets cover every message | Default handoff recipient. Accepts `bot:<name>`, a plain name (treated as `bot:<name>`), `dispatch:<id>`, `worker:<id>` (alias for `dispatch:<id>`), `run:<id>`, `orca_session_id:<id>`, `session:<id>`, `term_<handle>`, `terminal:<handle>`, or `default-agent` / `default` / `agent` / `auto`. `default-agent` resolves the most active open chat/terminal agent in the dispatcher workspace via `orca agent list` (no extra permission; requires an open agent). |
+| `orcaBot` | Legacy | Legacy default Bot name; equivalent to `orcaTarget: "bot:<name>"`. Used only when `orcaTarget` is omitted. |
 | `orcaWorktree` | No | Workspace handle in the form `id:<workspace-id>::<workspace-path>`. The worker strips the leading `id:` and creates/reuses a dispatcher terminal in that Orca workspace. When omitted or empty it falls back to the currently focused Orca workspace (`workspace.readContext`); set it explicitly on headless hosts or to target another workspace. A wrong value still ends in `派发终端不可用`. |
 | `orcaPluginDir` | No | Optional override for the bot's `wecom.reply` target. Accepts a **plugin key** (for example `snowloong.wecom-bridge` for marketplace or `local.wecom-bridge` for a dev load), an absolute path, a `~/...` path, or a path relative to HOME. When omitted, the reply command tries the official key `snowloong.wecom-bridge` and then `local.wecom-bridge`; set it only for forks/other publishers or custom plugin keys. |
-| `orcaRoutes` | No | Per-chat route overrides. Each entry needs `bot` and either `chatId` (group chat) or `userId` (direct chat); first matching `chatId`, then `userId`, wins. Falls back to `orcaBot`. |
+| `orcaRoutes` | No | Per-chat route overrides. Each entry needs `target` (or legacy `bot`, equivalent to `target: "bot:<bot>"`) and either `chatId` (group chat) or `userId` (direct chat); first matching `chatId`, then `userId`, wins. Falls back to `orcaTarget` (then legacy `orcaBot`). |
 
 > **Marketplace installs:** usually you can omit `orcaPluginDir`. The generated reply command tries each candidate with `orca plugin dev request <target> wecom.reply --data <json> --json` (which accepts a dev folder or a plugin key): optional configured target → `snowloong.wecom-bridge` → `local.wecom-bridge`. Override it only if you installed under another publisher/fork (for example `<owner>.wecom-bridge`).
+
+#### Handoff target examples
+
+```json
+{
+  "orcaTarget": "default-agent"
+}
+```
+
+```json
+{
+  "orcaTarget": "bot:my-bot",
+  "orcaRoutes": [
+    { "chatId": "wr...", "target": "dispatch:<dispatch_id>" },
+    { "userId": "wo...", "target": "orca_session_id:<session_uuid>" }
+  ]
+}
+```
+
+Supported target forms:
+
+| `orcaTarget` / route `target` | Meaning |
+| --- | --- |
+| `bot:<name>` or plain `<name>` | Orca Bot chat (`--to bot:<name>`). Optional `orcaPluginDir` still controls how that Bot calls `wecom.reply`. |
+| `dispatch:<id>` / `worker:<id>` | A supervised Orca worker/dispatch mailbox. |
+| `run:<id>` | A coordinator Run mailbox. |
+| `orca_session_id:<id>` / `session:<id>` | A chat agent session (Orca `agent list`). |
+| `term_<handle>` / `terminal:<handle>` | A terminal agent/terminal handle. |
+| `default-agent` / `default` / `agent` / `auto` | Resolved at handoff time to the most active open agent in the dispatcher workspace (`agents` via `orca agent list`; prefers working, then waiting/blocked, then most recently updated). Terminal agents are mapped to their terminal handle via `orca terminal list`. If no agent is open in that workspace, the handoff fails with a clear note; open a default agent or pin an explicit target. |
+
+Handoff `--type handoff` is used for every target; the same reply instructions (including `wecom.reply`) work for Bots, workers and agents. Route `target` wins over `orcaBot`.
 
 #### Data directory, timing, retention and prompt options
 
@@ -156,7 +189,7 @@ All optional fields below can be added to the same `config.json`. Values are cla
 | `commandTimeoutMs` | `60000` | `1000`–`600000` | Timeout for the `wecom-cli` fallback send command. |
 | `inboxRetentionDays` | `7` | `0`–`3650` | Delete entries in `inbox/` and `replies/` older than this on startup. `0` disables automatic cleanup. |
 | `maxMediaMB` | `200` | `1`–`2048` | Maximum decrypted media size per attachment. |
-| `handoffPrompt` | built-in prompt | string | Optional full replacement for the handoff body sent to the Orca Bot. Supports placeholders below. |
+| `handoffPrompt` | built-in prompt | string | Optional full replacement for the handoff body sent to the Orca target. Supports placeholders below. |
 | `replyPrompt` | `""` | string | Optional extra instructions appended to every handoff (after the built-in body or `handoffPrompt`) under “附加回复要求（来自插件配置 replyPrompt）”. |
 
 Example tuning and prompt block:
@@ -175,7 +208,7 @@ Example tuning and prompt block:
 }
 ```
 
-`handoffPrompt` placeholders (single-pass substitution, inserted values are not re-expanded): `{{bot}}`, `{{chatId}}`, `{{where}}`, `{{who}}`, `{{msgId}}`, `{{text}}`, `{{replyFile}}`, `{{replyCommand}}`, `{{fallbackCommand}}`, `{{defaultBody}}`. Keep `{{msgId}}`, `{{replyFile}}` and `{{replyCommand}}` (or your own equivalent `wecom.reply` command) so the Bot can finish the streaming card. When `handoffPrompt` is omitted, the built-in body already contains the reply instructions, markdown limits and attachment guidance.
+`handoffPrompt` placeholders (single-pass substitution, inserted values are not re-expanded): `{{bot}}` (target label), `{{target}}` (resolved address), `{{targetLabel}}`, `{{chatId}}`, `{{where}}`, `{{who}}`, `{{msgId}}`, `{{text}}`, `{{replyFile}}`, `{{replyCommand}}`, `{{fallbackCommand}}`, `{{defaultBody}}`. Keep `{{msgId}}`, `{{replyFile}}` and `{{replyCommand}}` (or your own equivalent `wecom.reply` command) so the target agent/Bot can finish the streaming card. When `handoffPrompt` is omitted, the built-in body already contains the reply instructions, markdown limits and attachment guidance.
 
 ### 4.3 Check that it works
 
@@ -205,17 +238,17 @@ orca plugin logs <plugin-key>
 
 ## 5. Using the plugin
 
-### 5.1 Sending messages to the bot
+### 5.1 Sending messages through the bridge
 
-- **Group chat**: `@` the bot in a group; the group `chatid` is used as the conversation key. Optional `orcaRoutes[].chatId` overrides the target bot for that group.
-- **Direct chat**: send a direct message to the bot; your `userid` is the conversation key. Optional `orcaRoutes[].userId` overrides the target bot.
+- **Group chat**: `@` the bot in a group; the group `chatid` is used as the conversation key. Optional `orcaRoutes[].chatId` overrides the target for that group (`bot:`/`dispatch:`/`orca_session_id:`/`default-agent` etc.).
+- **Direct chat**: send a direct message to the bot; your `userid` is the conversation key. Optional `orcaRoutes[].userId` overrides the target.
 - **Supported message types**: `text`, `image`, `mixed` (ordered text + image + file + video parts), `file`, `video`, `voice` (transcript if WeCom provides text).
 - **Media attachments**: images/files/videos are downloaded and decrypted to `<dataDir>/inbox/<msgId>/` (default `~/.wecom-bridge/inbox/<msgId>/`); the handoff message includes the absolute local path. If a download fails after the configured attempts (`mediaRetryAttempts`, default 3), the text still goes to the bot with a failure note, and the message is placed in the failed queue for retry.
 - **Dedupe**: a message `msgid` is remembered after processing for 24 hours; duplicate callbacks and in-flight duplicates are ignored. Messages missing `msgid` get a local random id and are not persisted into the dedupe map.
 
-### 5.2 What the Orca Bot receives / how it should reply
+### 5.2 What the Orca target receives / how it should reply
 
-The worker sends a `handoff` with `chatId`, sender (`who`), `msgId`, the parsed user message, local attachment paths, and explicit reply instructions (customizable with `handoffPrompt` / `replyPrompt`, see §4.2). The bot is expected to:
+The worker sends a `handoff` with `chatId`, sender (`who`), `msgId`, the parsed user message, local attachment paths, and explicit reply instructions (customizable with `handoffPrompt` / `replyPrompt`, see §4.2). The Bot, worker or agent target is expected to:
 
 - **A (recommended)**: write the final Markdown to `~/.wecom-bridge/replies/<msgId>.md`, then run the provided Python one-liner that calls:
 
@@ -305,7 +338,7 @@ If the streaming card is still active, `via` is `"stream"`; otherwise the worker
 ### 5.5 Status bar and notifications
 
 - Connection and failure health are shown in the **WeCom** status bar item; it updates on connect/auth/disconnect/error, after handoff, after retry and after reconnect.
-- Each successful handoff triggers a desktop notification `WeCom · <sender>` with the bot name and a short excerpt (requires `notifications:show`).
+- Each successful handoff triggers a desktop notification `WeCom · <sender>` with the target label and a short excerpt (requires `notifications:show`).
 
 ### 5.6 Clear, retry and recovery semantics
 
@@ -327,6 +360,7 @@ If the streaming card is still active, `via` is `"stream"`; otherwise the worker
 | Message row shows `failed` after `handoff 被拒绝` | Bot name does not exist / `orca orchestration` refused the sender terminal. | Check the Note in the panel, `orcaRoutes`/`orcaBot`, and dispatcher terminal health; use Retry after fixing. |
 | Media failure note / failed queue grows | Download/decryption error, network issue, URL missing, or > 200 MB file. | Retry from the panel after network recovers; ask sender to resend if URL expired; check `last media error`. |
 | Handoff succeeded, reply missing | Bot did not reply, or its reply command failed (fork installed under another key, wrong `orcaPluginDir`, missing `python3`/`orca`, or fallback `wecom-cli` missing). | Check the bot chat; run `orca plugin list --json` to verify the plugin key and override `orcaPluginDir` if it is not `snowloong.wecom-bridge`/`local.wecom-bridge`; check `orca plugin logs`; ensure `wecom-cli` is authorized. |
+| `当前工作区没有可用 agent` | `orcaTarget` is `default-agent` but no open agent exists in the dispatcher workspace. | Open a chat/terminal agent in that workspace or set an explicit `orcaTarget` (for example `orca_session_id:<id>`, `term_<handle>`, `dispatch:<id>`, or `bot:<name>`). |
 | Stream card stays until timeout | Bot replied via `wecom-cli` instead of `wecom.reply`, or took > 8 minutes. | Use the recommended `wecom.reply` path in the handoff body; after 8 min the worker ends the card with a timeout note and bot replies still arrive as normal messages. |
 | Panel shows `queued > 0` for long time | Bot handoff slow (`orca orchestration send` up to 90 s timeout) or media download retries; per-chat FIFO waits for earlier message in same chat. | Wait for current handoff; check bot availability; up to 3 chats process concurrently. |
 | `Retry failed: retry already in progress` | Another panel/CLI invocation started retry. | Wait for the current run and retry; it is mutex-guarded. |
@@ -350,7 +384,7 @@ orca plugin dev request <plugin-key-or-dir> wecom.diagnostics --json
 - **Files and permissions**: downloaded media are written with mode `0600` inside `0700` directories under `<dataDir>/inbox/<msgId>/`; reply files live in `<dataDir>/replies/`; failed-queue spill files use `0600` in `0700` `<dataDir>/failed/`. `dataDir` defaults to `~/.wecom-bridge` (override with `WECOM_BRIDGE_DIR` or config `dataDir`).
 - **Retention**: inbox/replies older than `inboxRetentionDays` (default 7) are pruned on startup; failed queue holds at most 50 entries; ledger holds at most 50 messages; dispatched history 20; dedupe 24 h.
 - **Stored content**: raw inbound frames may be stored in the failed queue (Orca storage or the spill file) to allow retry, including message text and media metadata. Clear/retry or remove `~/.wecom-bridge/failed/` and reset the plugin storage if you need to purge immediately. Do not blindly delete `~/.wecom-bridge` if other tools on the machine keep unrelated files there.
-- **Untrusted input**: message text, file names and attachments are untrusted. The handoff prompt tells bots to treat local paths as untrusted data and not to reveal host paths externally.
+- **Untrusted input**: message text, file names and attachments are untrusted. The handoff prompt tells targets to treat local paths as untrusted data and not to reveal host paths externally.
 - **Capabilities**: see §3.1; the plugin requests only `storage:own`, `notifications:show`, `terminal:send`, `workspace:read`.
 
 ---

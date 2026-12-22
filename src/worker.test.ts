@@ -1,15 +1,20 @@
 import { assert, test } from 'orca/testing'
 import {
   clampSetting,
+  isDefaultAgentSpec,
+  normalizeTargetAddress,
   parseParts,
   parseShellExport,
+  pickDefaultAgentAddress,
   pickRouteBot,
+  pickRouteTarget,
   renderTemplate,
   replyTargets,
   resolveDataDir,
   resolveReplyTarget,
   sanitizeFileName,
   sniffExt,
+  targetLabel,
   workspaceIdFromWorktree,
 } from './worker'
 
@@ -105,4 +110,42 @@ test('resolves configurable data dirs, clamps timings and renders prompt templat
   assert.equal(clampSetting(99, 8, 1, 10), 10)
   assert.equal(clampSetting(1234.6, 500, 0, 60000), 1235)
   assert.equal(renderTemplate('Hi {{who}} -> {{reply}} {{unknown}} {{text}}', { who: 'Bob', reply: '{{text}}', text: 'hi {{who}}' }), 'Hi Bob -> {{text}} {{unknown}} hi {{who}}')
+})
+
+test('resolves bot, worker and default-agent dispatch targets', () => {
+  const routes = [
+    { bot: 'group-bot', chatId: 'chat-g' },
+    { target: 'dispatch:disp-1', userId: 'user-1' },
+    { target: 'default-agent', chatId: 'chat-agent' },
+  ]
+  assert.equal(pickRouteTarget(routes, 'bot:default', 'chat-g', 'u'), 'bot:group-bot')
+  assert.equal(pickRouteTarget(routes, 'bot:default', 'user-1', 'user-1'), 'dispatch:disp-1')
+  assert.equal(pickRouteTarget(routes, 'bot:default', 'chat-agent', 'u'), 'default-agent')
+  assert.equal(pickRouteTarget(routes, 'bot:default', 'chat-x', 'u'), 'bot:default')
+  assert.equal(normalizeTargetAddress('worker:disp-2'), 'dispatch:disp-2')
+  assert.equal(normalizeTargetAddress('session:abc'), 'orca_session_id:abc')
+  assert.equal(normalizeTargetAddress('term:abc'), 'term_abc')
+  assert.equal(normalizeTargetAddress('term_abc'), 'term_abc')
+  assert.equal(normalizeTargetAddress('bot:name'), 'bot:name')
+  assert.equal(normalizeTargetAddress('plain-name'), 'bot:plain-name')
+  assert.equal(isDefaultAgentSpec('default-agent'), true)
+  assert.equal(isDefaultAgentSpec('auto'), true)
+  assert.equal(isDefaultAgentSpec('bot:x'), false)
+  assert.equal(targetLabel('bot:my-bot'), 'my-bot')
+  assert.equal(targetLabel('default-agent'), 'default-agent')
+  assert.equal(pickDefaultAgentAddress([]), '')
+  assert.equal(
+    pickDefaultAgentAddress([
+      { sessionId: 'chat-1', state: 'done', stateStartedAt: 10 },
+      { terminalId: 'term_t1', state: 'working', stateStartedAt: 5 },
+    ]),
+    'term_t1'
+  )
+  assert.equal(
+    pickDefaultAgentAddress([
+      { sessionId: 'chat-1', state: 'working', stateStartedAt: 20 },
+      { sessionId: 'chat-2', state: 'done', stateStartedAt: 99 },
+    ]),
+    'orca_session_id:chat-1'
+  )
 })
