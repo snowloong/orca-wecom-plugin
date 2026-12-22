@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WeCom Bridge</title>
+<style>
+  :root {
+    --bg: var(--orca-background, #ffffff);
+    --fg: var(--orca-foreground, #1f2937);
+    --fg2: var(--orca-muted-foreground, #6b7280);
+    --card: var(--orca-card, #ffffff);
+    --surface: var(--orca-muted, #f3f4f6);
+    --border: var(--orca-border, #e5e7eb);
+    --input: var(--orca-input-border, #d1d5db);
+    --accent: var(--orca-accent, #2563eb);
+    --accent-fg: #fff;
+    --ok: #16a34a;
+    --ok-bg: rgba(22, 163, 74, .12);
+    --warn: #d97706;
+    --warn-bg: rgba(217, 119, 6, .12);
+    --danger: #dc2626;
+    --danger-bg: rgba(220, 38, 38, .12);
+    --radius: 10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font: 12.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    color: var(--fg); background: var(--bg); padding: 12px;
+  }
+  h1 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 12.5px; font-weight: 650; margin: 0; }
+  button { font: inherit; font-size: 11.5px; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--input); background: var(--card); color: var(--fg); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  button.ghost { border-color: transparent; background: transparent; color: var(--fg2); padding: 4px 6px; }
+  button.ghost:hover { background: var(--surface); color: var(--fg); }
+  button.danger { color: var(--danger); border-color: transparent; background: transparent; }
+  button.danger:hover { background: var(--danger-bg); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button svg { width: 14px; height: 14px; flex: none; }
+  input, select, textarea { font: inherit; font-size: 12px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--input); background: var(--card); color: var(--fg); width: 100%; }
+  input:focus, textarea:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 1px; border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 58px; }
+  label { display: block; font-size: 11px; color: var(--fg2); margin: 7px 0 3px; }
+  .row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .row.nowrap { flex-wrap: nowrap; }
+  .spacer { flex: 1; }
+  .muted { color: var(--fg2); }
+  .small { font-size: 11px; }
+  .mono { font-family: var(--mono); font-size: 11px; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--fg2); white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .pill.err { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+  .header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .header-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+  .meta-line { color: var(--fg2); font-size: 11px; margin-top: 4px; }
+  .health-line { color: var(--fg2); font-size: 11px; margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .health-line b { color: var(--fg); font-weight: 500; }
+  .tabs { display: flex; gap: 16px; border-bottom: 1px solid var(--border); margin: 10px 0 8px; }
+  .tab { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 0 7px; color: var(--fg2); font-weight: 500; cursor: pointer; }
+  .tab.active { color: var(--fg); border-bottom-color: var(--accent); }
+  .tab .count { color: var(--fg2); font-weight: 400; }
+  .card { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; margin: 8px 0; background: var(--card); }
+  .card.tight { padding: 8px 10px; }
+  .card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .hint { font-size: 11px; color: var(--fg2); margin-top: 3px; line-height: 1.5; }
+  .banner { border-radius: 8px; padding: 7px 10px; margin: 6px 0; font-size: 11.5px; white-space: pre-wrap; }
+  .banner.err { background: var(--danger-bg); color: var(--danger); }
+  .banner.ok { background: var(--ok-bg); color: var(--ok); }
+  .empty { border: 1px dashed var(--border); border-radius: var(--radius); padding: 22px 12px; text-align: center; color: var(--fg2); margin: 8px 0; }
+  .empty b { display: block; color: var(--fg); font-size: 13px; margin-bottom: 3px; font-weight: 600; }
+  /* messages */
+  .search-wrap { position: relative; margin: 4px 0 8px; }
+  .search-wrap input { padding-left: 28px; }
+  .search-wrap svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; color: var(--fg2); }
+  .msg { display: flex; gap: 9px; align-items: flex-start; padding: 8px 9px; border: 1px solid var(--border); border-radius: 9px; margin-bottom: 5px; background: var(--card); }
+  .msg .ico { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; margin-top: 1px; }
+  .msg .ico svg { width: 12px; height: 12px; }
+  .msg .ico.ok { background: var(--ok-bg); color: var(--ok); }
+  .msg .ico.fail { background: var(--warn-bg); color: var(--warn); }
+  .msg .ico.wait { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+  .msg .body { min-width: 0; flex: 1; }
+  .msg .title { font-size: 12.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg .sub { font-size: 10.5px; color: var(--fg2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg .sub .note { color: var(--fg2); }
+  .msg.failed .sub .note { color: var(--warn); }
+  .msg .sub code { font-family: var(--mono); font-size: 10px; }
+  .footer { display: flex; align-items: center; gap: 8px; justify-content: space-between; color: var(--fg2); font-size: 10.5px; padding-top: 6px; margin-top: 4px; border-top: 1px solid var(--border); }
+  /* bots */
+  .conn { border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; margin: 6px 0; background: var(--card); }
+  .conn .top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .conn .name { font-weight: 600; font-size: 12.5px; }
+  .conn .meta { color: var(--fg2); font-size: 10.5px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .conn .errline { color: var(--danger); font-size: 10.5px; margin-top: 4px; word-break: break-word; }
+  .conn .actions { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+  .qrbox { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+  .qr-code { width: 174px; height: 174px; flex: none; background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 7px; display: flex; align-items: center; justify-content: center; }
+  .qr-code svg { width: 158px; height: 158px; display: block; }
+  .qr-info { flex: 1; min-width: 170px; }
+  .form-grid { display: grid; grid-template-columns: 1fr; gap: 0 10px; }
+  @media (min-width: 620px) {
+    .form-grid { grid-template-columns: 1fr 1fr; }
+    .form-grid .full { grid-column: 1 / -1; }
+  }
+  details.card > summary { cursor: pointer; font-weight: 600; font-size: 12px; color: var(--fg); list-style: none; display: flex; align-items: center; gap: 6px; }
+  details.card > summary::before { content: "›"; color: var(--fg2); font-size: 14px; line-height: 1; transform: rotate(0deg); transition: transform .15s; display: inline-block; }
+  details.card[open] > summary::before { transform: rotate(90deg); }
+  .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--fg2); margin: 10px 0 2px; font-weight: 600; }
+  .section-title:first-child { margin-top: 0; }
+  .field-hint { font-size: 10.5px; color: var(--fg2); margin-top: 2px; }
+  .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--fg); margin-top: 6px; }
+  .switch input { width: auto; }
+  .hidden { display: none !important; }
+  .spin { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>WeCom Bridge</h1>
+    <span id="statusPill" class="pill">加载中…</span>
+    <div class="header-actions">
+      <button id="btnReconnect" class="ghost" title="重连企业微信长连接" aria-label="Reconnect"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg></button>
+      <button id="btnRetryHeader" class="ghost hidden" title="重试失败消息" aria-label="Retry failed messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg></button>
+      <button id="btnRefresh" class="ghost" title="刷新" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
+      <button id="btnClear" class="ghost" title="清空消息日志" aria-label="Clear log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg></button>
+    </div>
+  </div>
+  <div id="subtitle" class="meta-line">Loading…</div>
+  <div id="terminalLine" class="meta-line"></div>
+  <div id="healthLine" class="health-line"></div>
+  <div id="banner" class="banner err hidden"></div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-tab="messages">消息 <span class="count" id="tabMsgCount"></span></button>
+    <button class="tab" data-tab="bots">Bot 连接 <span class="count" id="tabBotCount"></span></button>
+    <button class="tab" data-tab="config">配置</button>
+  </div>
+
+  <!-- ================= Messages ================= -->
+  <section id="tab-messages">
+    <div class="row" style="gap:14px;margin-bottom:6px">
+      <button class="tab msgtab active" data-filter="all">全部 <span class="count" id="cntAll"></span></button>
+      <button class="tab msgtab" data-filter="delivered">已送达 <span class="count" id="cntOk"></span></button>
+      <button class="tab msgtab" data-filter="failed">失败 <span class="count" id="cntBad"></span></button>
+    </div>
+    <div class="search-wrap">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" type="search" placeholder="搜索 msgId / 发送人 / 目标 / 状态 / 内容" aria-label="Search messages">
+    </div>
+    <div id="msgList"></div>
+    <div class="footer"><span id="updatedAt">更新于 刚刚</span><span id="hintText">回复在企业微信原会话中完成</span></div>
+  </section>
+
+  <!-- ================= Bots ================= -->
+  <section id="tab-bots" class="hidden">
+    <div class="card tight">
+      <div class="card-head">
+        <h2>Bot 连接</h2>
+        <span class="pill" id="connCountPill">0 条</span>
+        <span class="spacer"></span>
+        <button id="btnBotRefresh" class="ghost" title="刷新连接状态"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button>
+      </div>
+      <div id="connList"></div>
+    </div>
+
+    <div class="card tight">
+      <div class="card-head">
+        <h2>扫码新建 API 模式机器人</h2>
+        <span class="spacer"></span>
+        <button id="btnQrStart" class="primary">生成二维码</button>
+      </div>
+      <div class="hint">用企业微信扫码，按提示创建 API 模式机器人。Secret 只保存到本机 <code class="mono">~/.wecom-bridge/secrets.json</code>（0600），不会回显。</div>
+      <div id="qrBox" class="qrbox hidden">
+        <div class="qr-code" id="qrSvg"></div>
+        <div class="qr-info">
+          <div id="qrStatus" class="small" style="font-weight:600">等待扫码…</div>
+          <div id="qrRemain" class="hint"></div>
+          <div class="actions" style="margin-top:8px"><button id="btnQrCancel">取消</button></div>
+        </div>
+      </div>
+      <div id="bindForm" class="hidden" style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
+        <div class="row small" style="margin-bottom:4px">
+          <span class="pill ok">扫码成功</span>
+          <span class="muted">BotID <code class="mono" id="qrBotId">—</code></span>
+        </div>
+        <div class="form-grid">
+          <div><label>连接名称</label><input id="qrName" placeholder="例如：研发助手"></div>
+          <div><label>派发目标</label><input id="qrTarget" placeholder="default-agent / bot:my-bot / dispatch:id"></div>
+        </div>
+        <div class="row" style="margin-top:8px"><button id="btnQrSave" class="primary">保存并连接</button></div>
+        <div id="qrErr" class="banner err hidden"></div>
+      </div>
+    </div>
+
+    <details class="card" id="manualCard">
+      <summary id="manualSummary">手动添加 / 编辑 Bot 连接</summary>
+      <div class="form-grid" style="margin-top:8px">
+        <div><label>连接名称</label><input id="mName" placeholder="例如：研发助手"></div>
+        <div><label>BotID</label><input id="mBotId" placeholder="企微工作台里的 BotID" autocomplete="off"></div>
+        <div><label>Secret</label><input id="mSecret" type="password" autocomplete="new-password" placeholder="编辑时留空保持不变"></div>
+        <div><label>派发目标</label><input id="mTarget" placeholder="default-agent / bot:my-bot / dispatch:id / orca_session_id:…"></div>
+      </div>
+      <label class="switch"><input id="mEnabled" type="checkbox" checked> 启用并在保存后连接</label>
+      <div class="row" style="margin-top:8px">
+        <button id="btnManualSave" class="primary">保存连接</button>
+        <button id="btnManualCancel" class="hidden">取消编辑</button>
+      </div>
+      <div id="manualErr" class="banner err hidden"></div>
+    </details>
+  </section>
+
+  <!-- ================= Config ================= -->
+  <section id="tab-config" class="hidden">
+    <div class="card tight">
+      <div class="card-head">
+        <h2>派发与运行设置</h2>
+        <span class="spacer"></span>
+        <button id="btnConfigSave" class="primary">保存配置</button>
+      </div>
+      <div class="hint">修改后立即应用于新消息；连接/工作区设置将在下次重连或重启后完全生效。</div>
+      <div id="configErr" class="banner err hidden"></div>
+      <div id="configOk" class="banner ok hidden"></div>
+      <div class="section-title">目标与目录</div>
+      <div class="form-grid">
+        <div><label>默认派发目标 orcaTarget</label><input id="cTarget" placeholder="default-agent"></div>
+        <div><label>Orca 工作区 orcaWorktree</label><input id="cWorktree" placeholder="id:<workspace-id>::<workspace-path>"></div>
+        <div><label>回复目标覆盖 orcaPluginDir</label><input id="cPluginDir" placeholder="留空自动尝试插件 key"></div>
+        <div><label>数据目录 dataDir</label><input id="cDataDir" placeholder="~/.wecom-bridge"></div>
+      </div>
+      <div class="section-title">路由与重试</div>
+      <div class="form-grid">
+        <div><label>媒体重试次数 mediaRetryAttempts (1-10)</label><input id="cRetryAttempts" type="number" min="1" max="10"></div>
+        <div><label>媒体重试退避 ms mediaRetryDelayMs</label><input id="cRetryDelay" type="number" min="0" max="60000"></div>
+        <div><label>流式卡片超时 ms streamTimeoutMs</label><input id="cStreamTimeout" type="number" min="10000" max="3600000"></div>
+        <div><label>派发超时 ms handoffTimeoutMs</label><input id="cHandoffTimeout" type="number" min="10000" max="600000"></div>
+        <div><label>命令超时 ms commandTimeoutMs</label><input id="cCommandTimeout" type="number" min="1000" max="600000"></div>
+        <div><label>附件保留天数 inboxRetentionDays (0=不清理)</label><input id="cRetentionDays" type="number" min="0" max="3650"></div>
+        <div><label>单附件上限 MB maxMediaMB (1-2048)</label><input id="cMaxMediaMB" type="number" min="1" max="2048"></div>
+        <div class="full"><label>路由表 orcaRoutes (JSON 数组)</label><textarea id="cRoutes" class="mono" rows="3" placeholder='[{"chatId":"wr...","target":"bot:my-bot"}]'></textarea></div>
+      </div>
+      <div class="section-title">Prompt</div>
+      <div class="form-grid">
+        <div class="full"><label>handoffPrompt 模板（可选，留空使用内置提示词）</label><textarea id="cHandoffPrompt" rows="3" placeholder="支持 {{target}} {{targetLabel}} {{replyFile}} {{replyCommand}} {{text}} …"></textarea></div>
+        <div class="full"><label>replyPrompt 附加回复要求（可选）</label><textarea id="cReplyPrompt" rows="2" placeholder="例如：用中文简洁回复，先给结论，再列步骤"></textarea></div>
+      </div>
+      <div class="footer" id="configMeta"></div>
+    </div>
+  </section>
+
+<script>
+(function () {
+  'use strict';
+  var api = (typeof orca !== 'undefined' && orca) ? orca : (window.orca || null);
+  var bridge = api && api.plugin ? api.plugin : null;
+  var state = {
+    tab: 'messages', filter: 'all', query: '',
+    status: null, messages: [], connections: [], config: null,
+    editingId: null, qr: null, qrTimer: null, loadTimer: null, busy: false,
+    refreshedAt: Date.now(), hint: ''
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+  function req(name, input) {
+    if (!bridge || typeof bridge.request !== 'function') return Promise.reject(new Error('页面不在 Orca 插件面板中运行'));
+    return bridge.request(name, input || {});
+  }
+  function svgIcon(name) {
+    var paths = {
+      check: '<path d="M20 6 9 17l-5-5"/>',
+      warn: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
+      sync: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>'
+    };
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || '') + '</svg>';
+  }
+  function ago(at) {
+    var secs = Math.max(1, Math.round((Date.now() - at) / 1000));
+    if (secs < 60) return secs + '秒前';
+    var mins = Math.round(secs / 60);
+    if (mins < 60) return mins + '分钟前';
+    var hours = Math.round(mins / 60);
+    if (hours < 24) return hours + '小时前';
+    return Math.round(hours / 24) + '天前';
+  }
+  function shortTime(at) {
+    try { return new Date(at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; }
+  }
+  function showBanner(el, text, kind) {
+    el.textContent = text || '';
+    el.className = 'banner ' + (kind || 'err') + (text ? '' : ' hidden');
+  }
+  function setBusy(on) { state.busy = !!on; }
+
+  // ---------- data load ----------
+  function refresh() {
+    return Promise.all([
+      req('wecom.status').catch(function () { return null; }),
+      req('wecom.messages').catch(function () { return null; })
+    ]).then(function (vals) {
+      if (vals[0]) state.status = vals[0];
+      if (vals[1]) state.messages = vals[1].messages || [];
+      state.refreshedAt = Date.now();
+      renderHeader();
+      renderMessages();
+      return loadConnectionsAndConfig();
+    }).catch(function (e) {
+      showBanner($('banner'), '无法读取状态：' + (e && e.message ? e.message : String(e)), 'err');
+    });
+  }
+  function loadConnectionsAndConfig() {
+    return req('wecom.config.get').then(function (res) {
+      if (res && res.ok !== false) {
+        state.connections = res.connections || [];
+        state.config = res.config || null;
+        renderConnections();
+        fillConfigForm(state.config);
+        $('tabBotCount').textContent = state.connections.length ? '(' + state.connections.length + ')' : '';
+      }
+    }).catch(function () {});
+  }
+
+  // ---------- header (always visible) ----------
+  function renderHeader() {
+    var s = state.status || {};
+    var pill = $('statusPill');
+    if (s.connections > 1 || (s.connectedConnections || 0) > 1) {
+      pill.textContent = (s.connected ? '● ' : '○ ') + '已连接 ' + (s.connectedConnections || 0) + '/' + (s.connections || 0);
+    } else {
+      pill.textContent = s.connected ? '● 已连接' : '○ 离线';
+    }
+    pill.className = 'pill ' + (s.connected ? 'ok' : 'err');
+    var target = s.targetLabel || s.target || '未配置';
+    $('subtitle').textContent = 'dispatcher → ' + target + ' · ' + (s.handled || 0) + ' 条已交给 Orca'
+      + (s.connections > 1 ? ' · ' + s.connections + ' 个 Bot' : '');
+    $('terminalLine').textContent = s.dispatcher ? ('sender terminal · ' + s.dispatcher.replace(/^term_/, '').slice(0, 12) + '…') : 'sender terminal · 未就绪';
+    var h = 'failed queue ' + (s.failedCount || 0) + ' · media failures ' + (s.mediaFailures || 0) + ' · dispatch failures ' + (s.dispatchFailures || 0) + ' · queued ' + (s.queued || 0);
+    if (s.retrying) h += ' · retrying';
+    $('healthLine').innerHTML = '<span>health · <b>' + esc(h) + '</b></span>' +
+      (s.configError ? '<span style="color:var(--warn)">config error · ' + esc(s.configError) + '</span>' : '') +
+      (s.lastMediaError ? '<span style="color:var(--warn)">last media error · ' + esc(s.lastMediaError) + '</span>' : '') +
+      (s.lastError ? '<span style="color:var(--danger)">' + esc(s.lastError) + '</span>' : '');
+    var retryBtn = $('btnRetryHeader');
+    if (s.failedCount > 0) {
+      retryBtn.classList.remove('hidden');
+      retryBtn.title = '重试 ' + s.failedCount + ' 条失败消息';
+      retryBtn.disabled = !!state.busy;
+    } else {
+      retryBtn.classList.add('hidden');
+    }
+  }
+
+  // ---------- messages ----------
+  function inFilter(item) {
+    if (state.filter === 'delivered') return item.state === 'delivered';
+    if (state.filter === 'failed') return item.state === 'failed';
+    return true;
+  }
+  function matches(item) {
+    var q = String(state.query || '').trim().toLowerCase();
+    if (!q) return true;
+    return [item.msgId, item.who, item.where, item.state, item.target, item.connection, item.summary, item.note, item.parts].join(' ').toLowerCase().indexOf(q) >= 0;
+  }
+  function renderMessages() {
+    var all = state.messages || [];
+    var ok = all.filter(function (m) { return m.state === 'delivered'; }).length;
+    var bad = all.filter(function (m) { return m.state === 'failed'; }).length;
+    $('tabMsgCount').textContent = all.length ? '(' + all.length + ')' : '';
+    $('cntAll').textContent = '(' + all.length + ')';
+    $('cntOk').textContent = '(' + ok + ')';
+    $('cntBad').textContent = '(' + bad + ')';
+    Array.prototype.forEach.call(document.querySelectorAll('.msgtab'), function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-filter') === state.filter);
+    });
+    var shown = all.filter(function (m) { return inFilter(m) && matches(m); });
+    if (!shown.length) {
+      var q = String(state.query || '').trim();
+      var title = q ? '没有匹配的消息' : (state.filter === 'failed' ? '没有失败消息' : state.filter === 'delivered' ? '还没有已送达消息' : '还没有收到消息');
+      var desc = q ? '试试其他关键词。' : '在企业微信里 @机器人 或单聊发送消息后，这里会出现记录。';
+      $('msgList').innerHTML = '<div class="empty"><b>' + title + '</b>' + desc + '</div>';
+    } else {
+      $('msgList').innerHTML = shown.map(function (m) {
+        var cls = m.state === 'failed' ? 'fail' : m.state === 'delivered' ? 'ok' : 'wait';
+        var icon = m.state === 'failed' ? svgIcon('warn') : m.state === 'delivered' ? svgIcon('check') : svgIcon('sync');
+        var meta = [];
+        if (m.connection) meta.push(m.connection);
+        if (m.where) meta.push(m.where);
+        if (m.who) meta.push(m.who);
+        meta.push(m.state === 'delivered' ? 'delivered' : m.state === 'failed' ? 'failed' : 'processing');
+        meta.push(ago(m.updatedAt || m.at));
+        meta.push('→ ' + (m.target || '未配置'));
+        var sub = meta.join(' · ') + (m.note ? ' · ' + m.note : '');
+        return '<div class="msg ' + (m.state === 'failed' ? 'failed' : '') + '">' +
+          '<span class="ico ' + cls + '">' + icon + '</span>' +
+          '<div class="body"><div class="title" title="' + esc(m.summary || '') + '">' + esc(m.summary || '(空消息)') + '</div>' +
+          '<div class="sub" title="' + esc(sub) + '">' + esc(sub) + '</div></div>' +
+        '</div>';
+      }).join('');
+    }
+    $('updatedAt').textContent = '更新于 ' + ago(state.refreshedAt);
+    $('hintText').textContent = state.hint || '回复在企业微信原会话中完成';
+    $('btnClear').disabled = state.busy;
+  }
+
+  // ---------- bots ----------
+  function renderConnections() {
+    var conns = state.connections || [];
+    $('connCountPill').textContent = conns.length + ' 条';
+    $('tabBotCount').textContent = conns.length ? '(' + conns.length + ')' : '';
+    if (!conns.length) {
+      $('connList').innerHTML = '<div class="empty"><b>还没有 Bot 连接</b>使用下方扫码，或手动填写 BotID + Secret 添加。</div>';
+      return;
+    }
+    $('connList').innerHTML = conns.map(function (c) {
+      var pill = !c.enabled ? '<span class="pill">已停用</span>'
+        : c.connected ? '<span class="pill ok"><i class="dot"></i>已连接</span>'
+        : c.lastError ? '<span class="pill err"><i class="dot"></i>离线</span>'
+        : '<span class="pill warn"><i class="dot"></i>连接中…</span>';
+      return '<div class="conn" data-id="' + esc(c.id) + '">' +
+        '<div class="top"><span class="name">' + esc(c.name) + '</span>' + pill +
+          (c.source === 'env' ? '<span class="pill">环境凭据</span>' : '') +
+          (c.hasSecret ? '' : '<span class="pill err">缺少 Secret</span>') + '</div>' +
+        '<div class="meta">' +
+          '<span>BotID <code class="mono">' + esc(c.botIdMasked || '未设置') + '</code></span>' +
+          '<span>目标 <code class="mono">' + esc(c.target || '未配置') + '</code></span>' +
+          '<span>已派发 ' + esc(c.handled || 0) + '</span>' +
+        '</div>' +
+        (c.lastError ? '<div class="errline">' + esc(c.lastError) + '</div>' : '') +
+        '<div class="actions">' +
+          (c.connected
+            ? '<button data-act="reconnect" data-id="' + esc(c.id) + '">重连</button>' +
+              '<button data-act="disconnect" data-id="' + esc(c.id) + '">断开</button>'
+            : '<button data-act="connect" data-id="' + esc(c.id) + '">' + (c.enabled ? '连接' : '启用并连接') + '</button>') +
+          '<button data-act="edit" data-id="' + esc(c.id) + '">编辑</button>' +
+          '<button data-act="delete" data-id="' + esc(c.id) + '" class="danger">删除</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+  function resetManual() {
+    state.editingId = null;
+    $('mName').value = ''; $('mBotId').value = ''; $('mSecret').value = '';
+    $('mTarget').value = (state.config && state.config.orcaTarget) || 'default-agent';
+    $('mEnabled').checked = true;
+    $('manualSummary').textContent = '手动添加 / 编辑 Bot 连接';
+    $('btnManualCancel').classList.add('hidden');
+    showBanner($('manualErr'), '', 'err');
+  }
+  function editConnection(id) {
+    var c = (state.connections || []).filter(function (x) { return x.id === id; })[0];
+    if (!c) return;
+    state.editingId = id;
+    $('mName').value = c.name || '';
+    $('mBotId').value = c.botId || '';
+    $('mSecret').value = '';
+    $('mTarget').value = c.target || '';
+    $('mEnabled').checked = !!c.enabled;
+    $('manualSummary').textContent = '编辑连接：' + c.name;
+    $('btnManualCancel').classList.remove('hidden');
+    $('manualCard').open = true;
+    $('manualCard').scrollIntoView({ block: 'nearest' });
+  }
+  function saveManual() {
+    showBanner($('manualErr'), '', 'err');
+    var body = {
+      name: $('mName').value.trim(),
+      botId: $('mBotId').value.trim(),
+      secret: $('mSecret').value,
+      target: $('mTarget').value.trim(),
+      enabled: $('mEnabled').checked
+    };
+    if (state.editingId) body.id = state.editingId;
+    setBusy(true);
+    req('wecom.connection.save', body).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || '保存失败');
+      resetManual();
+      state.hint = '连接已保存';
+      return loadConnectionsAndConfig().then(function () { return refreshMessagesOnly(); });
+    }).catch(function (e) { showBanner($('manualErr'), e && e.message ? e.message : String(e), 'err'); })
+      .then(function () { setBusy(false); renderHeader(); });
+  }
+  function refreshMessagesOnly() {
+    return req('wecom.status').then(function (s) { if (s) state.status = s; renderHeader(); }).catch(function () {});
+  }
+  function stopQr() {
+    if (state.qrTimer) { clearInterval(state.qrTimer); state.qrTimer = null; }
+    state.qr = null;
+  }
+  function pollQr() {
+    if (!state.qr || !state.qr.qrId) return;
+    req('wecom.qr.status', { qrId: state.qr.qrId }).then(function (res) {
+      if (!res || res.ok === false) { $('qrStatus').textContent = (res && res.error) || '二维码会话已失效'; stopQr(); return; }
+      var map = { init: '等待扫码…', pending: '已扫码，请在手机上确认…', success: '扫码成功，请填写连接信息', expired: '二维码已过期，请重新生成', cancel: '已取消扫码', fail: '扫码失败，请重新生成', error: '查询失败' };
+      $('qrStatus').textContent = map[res.status] || res.status || '等待扫码…';
+      if (res.error) $('qrStatus').textContent += '（' + res.error + '）';
+      $('qrRemain').textContent = res.remainSec ? '剩余约 ' + res.remainSec + ' 秒' : '';
+      if (res.ready) {
+        if (state.qrTimer) { clearInterval(state.qrTimer); state.qrTimer = null; }
+        $('qrBotId').textContent = res.botIdMasked || '已获取';
+        $('bindForm').classList.remove('hidden');
+        $('qrName').focus();
+      } else if (res.status === 'expired' || res.status === 'cancel' || res.status === 'fail' || res.status === 'error') {
+        if (state.qrTimer) { clearInterval(state.qrTimer); state.qrTimer = null; }
+      }
+    }).catch(function (e) { $('qrStatus').textContent = '查询状态失败：' + (e && e.message ? e.message : String(e)); });
+  }
+  function startQr() {
+    showBanner($('qrErr'), '', 'err');
+    stopQr();
+    $('bindForm').classList.add('hidden');
+    $('qrBox').classList.remove('hidden');
+    $('qrSvg').innerHTML = '';
+    $('qrStatus').textContent = '正在生成二维码…';
+    $('qrRemain').textContent = '';
+    $('btnQrStart').disabled = true;
+    req('wecom.qr.start').then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || '生成二维码失败');
+      state.qr = { qrId: res.qrId };
+      $('qrSvg').innerHTML = res.svg || '';
+      $('qrStatus').textContent = '等待扫码…';
+      state.qrTimer = setInterval(pollQr, 2000);
+      pollQr();
+    }).catch(function (e) {
+      $('qrBox').classList.add('hidden');
+      showBanner($('banner'), e && e.message ? e.message : String(e), 'err');
+    }).then(function () { $('btnQrStart').disabled = false; });
+  }
+  function cancelQr() {
+    var qrId = state.qr && state.qr.qrId;
+    stopQr();
+    $('qrBox').classList.add('hidden');
+    $('bindForm').classList.add('hidden');
+    $('qrSvg').innerHTML = '';
+    if (qrId) req('wecom.qr.cancel', { qrId: qrId }).catch(function () {});
+  }
+  function saveQrConnection() {
+    showBanner($('qrErr'), '', 'err');
+    if (!state.qr || !state.qr.qrId) { showBanner($('qrErr'), '二维码会话已失效，请重新生成', 'err'); return; }
+    var name = $('qrName').value.trim();
+    if (!name) { showBanner($('qrErr'), '请填写连接名称', 'err'); return; }
+    var body = {
+      qrId: state.qr.qrId,
+      name: name,
+      target: $('qrTarget').value.trim() || (state.config && state.config.orcaTarget) || 'default-agent',
+      enabled: true
+    };
+    $('btnQrSave').disabled = true;
+    req('wecom.connection.save', body).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || '保存失败');
+      cancelQr();
+      $('qrName').value = ''; $('qrTarget').value = '';
+      state.hint = '新 Bot 已添加并连接';
+      return loadConnectionsAndConfig().then(function () { return refreshMessagesOnly(); });
+    }).catch(function (e) { showBanner($('qrErr'), e && e.message ? e.message : String(e), 'err'); })
+      .then(function () { $('btnQrSave').disabled = false; });
+  }
+
+  // ---------- config ----------
+  function fillConfigForm(cfg) {
+    if (!cfg) return;
+    $('cTarget').value = cfg.orcaTarget || '';
+    $('cWorktree').value = cfg.orcaWorktree || '';
+    $('cPluginDir').value = cfg.orcaPluginDir || '';
+    $('cDataDir').value = cfg.dataDir || '';
+    $('cRetryAttempts').value = cfg.mediaRetryAttempts;
+    $('cRetryDelay').value = cfg.mediaRetryDelayMs;
+    $('cStreamTimeout').value = cfg.streamTimeoutMs;
+    $('cHandoffTimeout').value = cfg.handoffTimeoutMs;
+    $('cCommandTimeout').value = cfg.commandTimeoutMs;
+    $('cRetentionDays').value = cfg.inboxRetentionDays;
+    $('cMaxMediaMB').value = cfg.maxMediaMB;
+    $('cRoutes').value = JSON.stringify(cfg.orcaRoutes || [], null, 2);
+    $('cHandoffPrompt').value = cfg.handoffPrompt || '';
+    $('cReplyPrompt').value = cfg.replyPrompt || '';
+    $('configMeta').innerHTML = '<span>v' + esc(cfg.version || '') + ' · config: <code class="mono">' + esc(cfg.configPath || '') + '</code></span>';
+  }
+  function saveConfig() {
+    showBanner($('configErr'), '', 'err');
+    showBanner($('configOk'), '', 'ok');
+    var routes;
+    try { routes = JSON.parse($('cRoutes').value.trim() || '[]'); } catch (e) { showBanner($('configErr'), 'orcaRoutes 不是合法 JSON：' + e.message, 'err'); return; }
+    if (!Array.isArray(routes)) { showBanner($('configErr'), 'orcaRoutes 必须是 JSON 数组', 'err'); return; }
+    function num(id) { var v = Number($(id).value); return Number.isFinite(v) ? v : undefined; }
+    var body = {
+      orcaTarget: $('cTarget').value.trim(),
+      orcaWorktree: $('cWorktree').value.trim(),
+      orcaPluginDir: $('cPluginDir').value.trim(),
+      dataDir: $('cDataDir').value.trim(),
+      mediaRetryAttempts: num('cRetryAttempts'),
+      mediaRetryDelayMs: num('cRetryDelay'),
+      streamTimeoutMs: num('cStreamTimeout'),
+      handoffTimeoutMs: num('cHandoffTimeout'),
+      commandTimeoutMs: num('cCommandTimeout'),
+      inboxRetentionDays: num('cRetentionDays'),
+      maxMediaMB: num('cMaxMediaMB'),
+      orcaRoutes: routes,
+      handoffPrompt: $('cHandoffPrompt').value,
+      replyPrompt: $('cReplyPrompt').value
+    };
+    $('btnConfigSave').disabled = true;
+    req('wecom.config.save', body).then(function (res) {
+      if (!res || res.ok === false) throw new Error((res && res.error) || '保存失败');
+      if (res.config) fillConfigForm(res.config);
+      showBanner($('configOk'), '配置已保存', 'ok');
+      state.hint = '配置已保存';
+      return refresh();
+    }).catch(function (e) { showBanner($('configErr'), e && e.message ? e.message : String(e), 'err'); })
+      .then(function () { $('btnConfigSave').disabled = false; });
+  }
+
+  // ---------- events ----------
+  function switchTab(tab) {
+    state.tab = tab;
+    Array.prototype.forEach.call(document.querySelectorAll('.tab[data-tab]'), function (b) { b.classList.toggle('active', b.getAttribute('data-tab') === tab); });
+    ['messages', 'bots', 'config'].forEach(function (t) { $('tab-' + t).classList.toggle('hidden', t !== tab); });
+    if (tab === 'bots') loadConnectionsAndConfig();
+    if (tab === 'config') loadConnectionsAndConfig();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.tab[data-tab]'), function (btn) {
+    btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.msgtab'), function (btn) {
+    btn.addEventListener('click', function () { state.filter = btn.getAttribute('data-filter'); renderMessages(); });
+  });
+  $('search').addEventListener('input', function () { state.query = $('search').value; renderMessages(); });
+  $('btnReconnect').addEventListener('click', function () {
+    $('btnReconnect').disabled = true;
+    state.hint = '正在重连…';
+    renderMessages();
+    req('wecom.reconnect').then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || '重连失败');
+      state.hint = '已重连';
+      return refresh();
+    }).catch(function (e) { state.hint = '重连失败：' + (e && e.message ? e.message : String(e)); })
+      .then(function () { $('btnReconnect').disabled = false; renderMessages(); });
+  });
+  function retryFailed() {
+    if (state.busy) return;
+    setBusy(true);
+    state.hint = '正在重试失败消息…';
+    renderMessages();
+    req('wecom.retryFailed').then(function (r) {
+      if (!r || !r.ok) throw new Error((r && r.error) || '重试未执行');
+      var msg = '重试完成：成功 ' + r.succeeded + '/' + r.total + '，失败 ' + r.failed + (r.skipped ? '，跳过 ' + r.skipped : '') + '，剩余 ' + r.remaining;
+      state.hint = msg;
+      return refresh();
+    }).catch(function (e) { state.hint = '重试失败：' + (e && e.message ? e.message : String(e)); })
+      .then(function () { setBusy(false); renderHeader(); renderMessages(); });
+  }
+  $('btnRetryHeader').addEventListener('click', retryFailed);
+  $('btnRefresh').addEventListener('click', function () { state.hint = ''; refresh(); });
+  $('btnClear').addEventListener('click', function () {
+    $('btnClear').disabled = true;
+    req('wecom.clear').then(function (res) {
+      if (!res || !res.ok) throw new Error('清空失败');
+      state.messages = [];
+      state.hint = '消息日志已清空（失败重试队列保留）';
+      renderMessages();
+    }).catch(function (e) { showBanner($('banner'), e && e.message ? e.message : String(e), 'err'); })
+      .then(function () { $('btnClear').disabled = false; });
+  });
+  $('btnBotRefresh').addEventListener('click', loadConnectionsAndConfig);
+  $('btnQrStart').addEventListener('click', startQr);
+  $('btnQrCancel').addEventListener('click', cancelQr);
+  $('btnQrSave').addEventListener('click', saveQrConnection);
+  $('btnManualSave').addEventListener('click', saveManual);
+  $('btnManualCancel').addEventListener('click', resetManual);
+  $('btnConfigSave').addEventListener('click', saveConfig);
+  $('connList').addEventListener('click', function (event) {
+    var btn = event.target && event.target.closest ? event.target.closest('button[data-act]') : null;
+    if (!btn) return;
+    var id = btn.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    if (act === 'edit') { editConnection(id); return; }
+    if (act === 'delete') {
+      var c = (state.connections || []).filter(function (x) { return x.id === id; })[0];
+      if (!window.confirm('删除连接「' + (c ? c.name : id) + '」？')) return;
+      req('wecom.connection.delete', { id: id }).then(function (res) {
+        if (!res || !res.ok) throw new Error((res && res.error) || '删除失败');
+        if (state.editingId === id) resetManual();
+        state.hint = '连接已删除';
+        return loadConnectionsAndConfig().then(function () { return refreshMessagesOnly(); });
+      }).catch(function (e) { showBanner($('banner'), e && e.message ? e.message : String(e), 'err'); });
+      return;
+    }
+    req('wecom.connection.action', { id: id, action: act }).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || '操作失败');
+      return loadConnectionsAndConfig().then(function () { return refreshMessagesOnly(); });
+    }).catch(function (e) { showBanner($('banner'), e && e.message ? e.message : String(e), 'err'); });
+  });
+
+  if (bridge && typeof bridge.on === 'function') {
+    try {
+      bridge.on('wecom.changed', function (payload) {
+        if (payload && payload.status) state.status = payload.status;
+        if (payload && Array.isArray(payload.messages)) state.messages = payload.messages;
+        state.refreshedAt = Date.now();
+        renderHeader();
+        renderMessages();
+      });
+    } catch (e) { /* ignore */ }
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+  setInterval(function () { if (!document.hidden) refresh(); }, 8000);
+  resetManual();
+  refresh().then(function () { resetManual(); });
+})();
+</script>
+</body>
+</html>

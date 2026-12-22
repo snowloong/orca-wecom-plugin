@@ -2,9 +2,9 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.14.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.15.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
-这是一个 Orca 的 `trusted-worker` 插件：它持有企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
+这是一个 Orca 的 `trusted-worker` 插件：它持有一个或多个企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
 
 ---
 
@@ -33,7 +33,7 @@ Orca 目标（Bot / worker / agent）处理消息
 
 核心特性：
 
-- **独占长连接**：同一 Bot ID 的长连接由本 worker 持有，不要同时跑两个连接（新连接会把旧连接踢下线）。
+- **多 Bot 连接**：一个 worker 管理一个或多个 API 模式机器人；每个 Bot 有独立长连接、状态和计数，同一 BotID 不能同时连两处。可通过企业微信扫码或手动填写创建连接；Secret 保存在 `~/.wecom-bridge/secrets.json`（0600），不会回显到面板或日志。
 - **目标不限于 Bot**：`orcaTarget` 支持 Bot（`bot:<名字>`）、worker（`dispatch:<id>` / `worker:<id>`）、Run 协调者（`run:<id>`）、聊天 agent（`orca_session_id:<id>` / `session:<id>`）、终端 agent（`term_<handle>` / `terminal:<handle>`），以及 `default-agent`（派发时自动解析当前工作区里最活跃的在线 agent）。
 - **消息解析**：文本、图片、图文混排（按 wire order 保留文本/图片/文件/视频）、文件、视频、语音（使用企业微信提供的语音转文字内容）。
 - **媒体处理**：通过内置企业微信客户端使用 `url + aeskey` 下载并解密（3 次退避重试，不再有歧义的本地缓存兜底），单文件上限 200 MB，文件名清理、按文件签名嗅探扩展名，文件权限 `0600`、目录权限 `0700`。
@@ -52,7 +52,7 @@ Orca 目标（Bot / worker / agent）处理消息
 - **企业微信 API 模式智能机器人**：在企业微信管理后台创建 API 模式（长连接）机器人，获取 `Bot ID` 和 `Secret`。
 - **一个可用的 Orca 目标**：可通过 `orca orchestration send` 送达，例如 Bot（`bot:<名字>`）、worker（`dispatch:<id>`）、Run（`run:<id>`）、聊天/终端 agent，或派发工作区里打开的默认 agent。用 `orcaTarget` / `orcaRoutes[].target` 配置。
 - **Orca CLI**（`orca` 可执行文件）；如果使用备用回复路径，还需要安装并授权 **`wecom-cli`**；推荐回复路径需要 **`python3`**。
-- **配置文件** `~/.wecom-bridge/config.json`（见下文）。文件缺失或不可读时，面板会显示 `config error`。
+- **配置文件** `~/.wecom-bridge/config.json`（见下文）。集成面板可直接保存配置字段并创建/编辑/删除 Bot 连接；Secret 单独保存在 `~/.wecom-bridge/secrets.json`（`0600` 权限）。文件缺失或不可读时，面板会显示 `config error`。
 
 本机主要在 macOS（Apple Silicon）验证；其他系统请确保 `orca` / `wecom-cli` 在 `PATH` 中；`orcaWorktree`（默认当前聚焦工作区）和 `orcaPluginDir`（默认尝试插件 key）均为可选。
 
@@ -273,37 +273,31 @@ worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析�
 
 ### 5.3 Orca 面板（WeCom Bridge）
 
-从 Orca 右侧边栏打开 **WeCom Bridge**（面板 id `wecom-bridge`）。
+从 Orca 右侧边栏打开 **WeCom Bridge**（面板 id `wecom-bridge`）。所有功能都在这个面板内，不再单独开配置页签。
 
-顶部与按钮：
+顶部与状态：
 
-- **连接徽标**：`connected`（绿色）/ `offline`（红色）。
-- **重连**（插头图标）：重连 WebSocket 并重新解析派发终端；处理中禁用。
-- **重试失败消息**（警告图标）：重新下载媒体并重发失败队列；完成后提示 `Retry done: … succeeded, … failed, … skipped, … remaining`；失败队列为空或处理中禁用。
-- **刷新消息日志**（刷新图标）：立即重新读取 `wecom.status` 和 `wecom.messages`。
-- **清空消息日志**（删除图标）：清空可见的消息账本**以及**派发历史（已持久化），但会保留失败重试队列；处理中禁用。
+- **连接徽标**：`已连接`（绿色）/ `离线`（红色）；多个 Bot 时显示 `已连接 1/2`。
+- **顶部按钮**：重连（插头图标）、重试失败消息（旋转箭头图标，**只有失败队列非空时才显示**，不再只显示一个警告感叹号）、刷新、清空消息日志（清空账本和派发历史，保留失败重试队列）。操作过程中按钮禁用，完成后显示结果提示。
+- 状态行：`dispatcher → <目标> · N 条已交给 Orca · N 个 Bot`、`sender terminal · <handle>`、`health · failed queue N · media failures N · dispatch failures N · queued N`（重试时追加 `retrying`，并显示 `config error`、最近媒体错误/最近错误）。
+- 面板内页签：**消息 / Bot 连接 / 配置**。只占一个 Orca 面板，切页签不切换 Orca 侧边栏。
 
-状态信息：
+消息页签：
 
-- `dispatcher → <bot> · <handled> handed off`：目标 Bot 和成功派发次数。
-- `sender terminal · <handle>`：用于 `orca orchestration send` 的派发终端。
-- `health · failed queue N · media failures N · dispatch failures N · queued N`（重试进行中追加 `· retrying`）。
-- 最近媒体错误、配置错误、最近错误信息（过长时截断显示）。
+- 筛选页签 **全部 (N) / 已送达 (N) / 失败 (N)** 和搜索框（支持 msgId、发送人、会话、状态、目标、来源连接、摘要、备注、内容块）。
+- 每行显示状态图标（已送达绿色对勾；仅失败行显示琥珀色警告；处理中为旋转同步图标）、摘要和元信息：连接 · 会话类型 · 发送人 · 状态 · 相对时间 · 目标 · 备注。空态会随筛选条件变化。
+- 底部显示 `更新于 <相对时间>` 和最近一次操作/错误提示。
 
-消息账本：
+Bot 连接页签：
 
-- 标签页：**Messages (N)** / **Delivered (N)** / **Failed (N)**（受控 Tabs）。
-- **搜索**：匹配 `msgId`、发送人、会话类型、状态、Bot、摘要、备注、内容块摘要。
-- 每行显示状态图标（`check` 已派发、`warning` 失败、`refresh` 处理中）、摘要和元信息：`会话类型 · 发送人 · 状态 · 相对时间 · 内容块/类型 · 备注`。
-- 空态按标签页区分（`No messages yet`、`No delivered messages`、`No failed messages`、`No matches`）。
-- 底部显示 `Updated <相对时间>` 和最近一次操作/错误提示。
+- 列出全部 Bot 连接：状态徽标（已连接/离线/连接中/已停用）、脱敏 BotID、派发目标、已派发数、错误信息，以及操作按钮（连接/启用并连接、重连、断开、编辑、删除）。
+- **扫码新建 API 模式机器人**：点击「生成二维码」调用企业微信扫码流程，本地生成 SVG 二维码（带白色静区），每 2 秒轮询状态；扫码成功后填写连接名称和派发目标即可保存。Secret 只由 worker 接收并以 `0600` 写入密钥文件，不会回显。
+- **手动添加 / 编辑连接**：连接名称、BotID、Secret（密码框，编辑时留空表示保持原值）、派发目标、是否启用。重复 BotID 会被拒绝；环境凭据连接会标记「环境凭据」；删除最后一个显式连接时会持久化空的 `orcaConnections` 列表。
 
-状态栏项（id `wecom`）：
+配置页签：
 
-- 已连接且无失败：`WeCom <handled>`（success 色）。
-- 有失败队列：`WeCom <handled> · <N> failed`（warning 色），tooltip 显示最近失败/媒体错误或处理建议。
-- 离线：`WeCom offline`（danger 色），tooltip 显示 `lastError` 或 `not connected`。
-- 插件停用时隐藏。
+- 在同一面板保存配置：`orcaTarget`、`orcaWorktree`、`orcaPluginDir`、`dataDir`、媒体重试次数/退避、流式/派发/命令超时、附件保留天数、媒体上限、`orcaRoutes` JSON 以及 `handoffPrompt` / `replyPrompt`。
+- Worker 会校验/clamp 数值并写入 `~/.wecom-bridge/config.json`；底部显示配置路径和插件版本。连接与工作区相关配置在下次重连/重启后完全生效（页签内也有说明）。
 
 ### 5.4 命令面板
 
@@ -317,14 +311,23 @@ worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析�
 
 | 请求 | 返回 | 说明 |
 | --- | --- | --- |
-| `wecom.status` | `WecomStatus` | 连接状态、Bot、派发终端、计数、`queued` / `active` / `retrying`、`configError` 等。 |
+| `wecom.status` | `WecomStatus` | 聚合连接状态、目标、派发终端、计数、`queued` / `active` / `retrying`、`connections` / `connectedConnections`、`configError` 等。 |
 | `wecom.messages` | `{ messages: WecomMessageEntry[] }` | 最近消息账本（最多 50 条）。 |
 | `wecom.dispatched` | `{ dispatched: WecomDispatched[] }` | 最近派发记录（最多 20 条）。 |
 | `wecom.failed` | `{ failed: WecomFailedEntry[] }` | 失败队列条目（不含原始 frame）。 |
 | `wecom.retryFailed` | `{ ok, total, succeeded, failed, remaining, skipped?, error? }` | 互斥执行；已经在跑时返回 `ok:false`。 |
 | `wecom.clear` | `{ ok: true }` | 清空消息账本 + 派发历史；保留失败队列。 |
 | `wecom.reconnect` | `{ ok, error? }` | 重连 WebSocket 并刷新派发终端；互斥执行。 |
-| `wecom.diagnostics` | 脱敏支持快照 | 版本、状态、队列/流数量、路由数、最近消息/派发摘要（不含原始 frame）。 |
+| `wecom.diagnostics` | 脱敏支持快照 | 版本、状态、连接视图、配置、队列/流数量、路由数、最近消息/派发摘要（不含原始 frame）。 |
+| `wecom.connections` | `{ ok, connections, config }` | Bot 连接列表 + 配置快照。 |
+| `wecom.config.get` | `{ ok, config, connections }` | 供集成面板读取配置和连接列表。 |
+| `wecom.config.save` | `{ ok, config?, error? }` | 校验/clamp 并持久化配置字段，对新消息应用运行时设置。 |
+| `wecom.connection.save` | `{ ok, id?, connections?, error? }` | 新增/更新 Bot 连接（`qrId` 或手动 `botId` + `secret`）；不回传 Secret。 |
+| `wecom.connection.delete` | `{ ok, connections?, error? }` | 停止并删除连接，同时清除对应密钥。 |
+| `wecom.connection.action` | `{ ok, connections?, error? }` | `data: { id, action: "connect" \| "disconnect" \| "reconnect" }`。 |
+| `wecom.qr.start` | `{ ok, qrId?, svg?, expiresAt?, error? }` | 发起企微扫码创建机器人，返回本地 SVG 二维码。 |
+| `wecom.qr.status` | `{ ok, status?, ready?, botIdMasked?, remainSec?, error? }` | 查询扫码状态（`data: { qrId }`）；成功时仅向面板返回脱敏 BotID。 |
+| `wecom.qr.cancel` | `{ ok }` | 取消并清理二维码会话。 |
 | `wecom.reply` | `{ ok, via?: "stream" \| "wecom-cli", error? }` | `data`: `{ chatId, content, msgId? }`；结束该消息流（无 `msgId` 时结束该会话最早的活跃流），否则回退 `wecom-cli`。 |
 
 面板事件：
@@ -386,7 +389,7 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 
 ## 7. 安全、隐私与数据位置
 
-- **凭据**：`WECOM_BOT_ID` / `WECOM_BOT_SECRET` 从环境变量或 `~/.zshenv` 读取，不会写进插件日志。内置客户端不会记录原始 frame 或凭据（`aeskey` / 媒体 URL / 消息正文均不进入日志）。
+- **凭据**：`WECOM_BOT_ID` / `WECOM_BOT_SECRET` 从环境变量或 `~/.zshenv` 读取，不会写进插件日志。扫码/手动添加的连接 Secret 保存在 `~/.wecom-bridge/secrets.json`（文件 `0600`，目录 `0700`），不会回传面板或写入日志。内置客户端不会记录原始 frame 或凭据（`aeskey` / 媒体 URL / 消息正文均不进入日志）。
 - **文件与权限**：下载媒体以 `0600` 写入 `0700` 目录 `<dataDir>/inbox/<msgId>/`；回复文件位于 `<dataDir>/replies/`；失败队列溢写文件位于 `<dataDir>/failed/`（`0600` 文件、`0700` 目录）。`dataDir` 默认 `~/.wecom-bridge`，可用环境变量 `WECOM_BRIDGE_DIR` 或配置 `dataDir` 覆盖。
 - **保留期限**：inbox/replies 超过 `inboxRetentionDays`（默认 7 天）在启动时清理；失败队列最多 50 条；消息账本最多 50 条；派发历史 20 条；去重 24 小时。
 - **存储内容**：失败队列可能保存原始入站帧（Orca 插件存储或溢写文件）用于重试，其中可能包含消息正文和媒体元数据。如需立即清除，可重试/清空或手动删除 `~/.wecom-bridge/failed/` 并清除插件存储；不要盲目删除整个 `~/.wecom-bridge`，如果机器上其他工具也使用该目录。
@@ -400,13 +403,13 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 目录结构：
 
 - `orca-plugin.json` — 插件清单（`trusted-worker`，面板 `wecom-bridge`，状态栏 `wecom`，`engines.orca >=1.4.259`）。
-- `src/worker.ts` — 长连接、消息解析/渲染、媒体下载、队列、失败队列、去重、流式回复、Orca host handlers。
-- `src/panel.tsx` — Orca 侧边栏面板 UI。
+- `src/worker.ts` — 多 Bot 连接管理、消息解析/渲染、媒体下载、队列、失败队列、去重、流式回复、配置/二维码/连接 handlers。
+- `src/panel.html` — 唯一的 Orca 侧边栏面板 UI（消息 / Bot 连接 / 配置 页签；HTML/CSS/JS，无外部依赖）。
 - `src/protocol.ts` — 面板/worker 共享请求与事件类型。
-- `src/wecom-client.ts` — 精简内置企业微信长连接客户端（认证、心跳、重连、流式回复回执、媒体解密），测试在 `src/wecom-client.test.ts`。
+- `src/wecom-client.ts` — 精简内置企业微信长连接客户端（认证、心跳、重连、流式回复回执、媒体解密）。
+- `src/wecom-qr.ts` — 企业微信扫码创建机器人协议客户端与解析；`src/qrcode.mjs` — 本地 SVG 二维码矩阵生成（MIT，源自 qrcode-generator）。
 - `images/` — 插件市场封面与截图（`cover.png`、`screenshot-panel.png`、`screenshot-targets.png`）。
-- `src/worker.test.ts` / `src/panel.test.tsx` — `orca plugin test` 测试。
-- `src/panel.check.ts` — `orca plugin check` 面板渲染场景。
+- `src/worker.test.ts` / `src/wecom-client.test.ts` — `orca plugin test` 测试。
 
 持久化状态（Orca 插件存储）：`dispatcher.v1`、`dispatched.v1`、`failed.v1`、`messages.v1`、`seen.v1`（失败队列超过 200 KB 时另存溢写文件元数据）。
 

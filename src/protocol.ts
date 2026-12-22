@@ -30,6 +30,9 @@ export type WecomStatus = {
   queued?: number
   active?: number
   retrying?: boolean
+  /** Bot 连接总数 / 已连接数（0.15.0 起） */
+  connections?: number
+  connectedConnections?: number
 }
 
 export type WecomMessageEntry = {
@@ -47,6 +50,8 @@ export type WecomMessageEntry = {
   note: string
   /** 派发目标显示名 */
   target: string
+  /** 来源 Bot 连接名（0.15.0 起） */
+  connection?: string
   mediaErrors: string[]
 }
 
@@ -62,9 +67,48 @@ export type WecomFailedEntry = {
   target: string
   /** 派发目标显示名 */
   targetLabel: string
+  connectionId?: string
+  connectionName?: string
   error: string
   mediaErrors: string[]
   dispatched: boolean
+}
+
+export type WecomConnectionView = {
+  id: string
+  name: string
+  botId: string
+  botIdMasked: string
+  target: string
+  targetLabel: string
+  enabled: boolean
+  source: 'env' | 'stored' | string
+  hasSecret: boolean
+  connected: boolean
+  reconnecting: boolean
+  lastError: string
+  since: number
+  handled: number
+}
+
+export type WecomConfigView = {
+  orcaTarget: string
+  orcaWorktree: string
+  orcaPluginDir: string
+  dataDir: string
+  mediaRetryAttempts: number
+  mediaRetryDelayMs: number
+  streamTimeoutMs: number
+  handoffTimeoutMs: number
+  commandTimeoutMs: number
+  inboxRetentionDays: number
+  maxMediaMB: number
+  handoffPrompt: string
+  replyPrompt: string
+  orcaRoutes: { target: string; chatId?: string; userId?: string }[]
+  configPath: string
+  secretsPath: string
+  version: string
 }
 
 export type WecomDispatched = {
@@ -105,6 +149,56 @@ declare module 'orca' {
     }
     /** Redacted diagnostics snapshot for support */
     'wecom.diagnostics': { output: Record<string, unknown> }
+    /** Bot connections + config (for the setup page) */
+    'wecom.connections': {
+      output: { ok: boolean; connections: WecomConnectionView[]; config: WecomConfigView }
+    }
+    /** Read config (for the configuration page) */
+    'wecom.config.get': {
+      output: { ok: boolean; config: WecomConfigView; connections: WecomConnectionView[] }
+    }
+    /** Save global config fields */
+    'wecom.config.save': {
+      input?: Record<string, unknown> | undefined
+      output: { ok: boolean; config?: WecomConfigView; error?: string }
+    }
+    /** Create/update a Bot connection */
+    'wecom.connection.save': {
+      input?: Record<string, unknown> | undefined
+      output: { ok: boolean; id?: string; connections?: WecomConnectionView[]; error?: string }
+    }
+    /** Delete a Bot connection */
+    'wecom.connection.delete': {
+      input?: Record<string, unknown> | undefined
+      output: { ok: boolean; connections?: WecomConnectionView[]; error?: string }
+    }
+    /** Connect / disconnect / reconnect one Bot connection */
+    'wecom.connection.action': {
+      input?: Record<string, unknown> | undefined
+      output: { ok: boolean; connections?: WecomConnectionView[]; error?: string }
+    }
+    /** Start WeCom scan-to-create-bot QR flow */
+    'wecom.qr.start': {
+      output: { ok: boolean; qrId?: string; svg?: string; expiresAt?: number; error?: string }
+    }
+    /** Poll QR flow status */
+    'wecom.qr.status': {
+      input?: Record<string, unknown> | undefined
+      output: {
+        ok: boolean
+        qrId?: string
+        status?: string
+        ready?: boolean
+        error?: string
+        botIdMasked?: string
+        remainSec?: number
+      }
+    }
+    /** Cancel QR flow */
+    'wecom.qr.cancel': {
+      input?: Record<string, unknown> | undefined
+      output: { ok: boolean }
+    }
   }
   interface PluginPanelEvents {
     /** Pushed whenever connection state or the dispatch/message log changes */

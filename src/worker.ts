@@ -7,11 +7,13 @@
 //   本 worker 不碰回复内容，不做自己的会话，不做消息面板（那些 Orca 原生就有）。
 import type { OrcaWorkerApi } from 'orca/worker'
 import { spawn } from 'node:child_process'
-import { mkdir, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { WecomWsClient, generateReqId } from './wecom-client'
+import { qrToSvg } from './qrcode.mjs'
+import { QR_POLL_INTERVAL_MS, QR_TTL_MS, pollQrCode, requestQrCode } from './wecom-qr'
 
 type WecomFrame = {
   body?: {
@@ -67,6 +69,8 @@ type FailedMessage = {
   who: string
   target: string
   targetLabel: string
+  connectionId?: string
+  connectionName?: string
   rawFrame: unknown
   error: string
   mediaErrors: string[]
@@ -89,6 +93,8 @@ type MessageEntry = {
   note: string
   /** 派发目标显示名 */
   target: string
+  /** 来源连接名（多 Bot 时显示） */
+  connection?: string
   mediaErrors: string[]
 }
 
@@ -98,6 +104,42 @@ type WecomClient = {
   on(event: string, handler: (frame: unknown) => void): void
   replyStream(frame: unknown, streamId: string, content: string, finish?: boolean): Promise<unknown>
   downloadFile?: (url: string, aesKey?: string) => Promise<{ buffer: Uint8Array | ArrayBuffer; filename?: string }>
+}
+
+export type ConnectionConfig = {
+  id: string
+  name: string
+  botId: string
+  target: string
+  enabled: boolean
+  source?: 'env'
+}
+
+type ConnectionRuntime = {
+  config: ConnectionConfig
+  secret: string
+  client: WecomClient | null
+  connected: boolean
+  lastError: string
+  errorAt: number
+  since: number
+  handled: number
+  reconnecting: boolean
+}
+
+type QrSession = {
+  qrId: string
+  scode: string
+  authUrl: string
+  svg: string
+  startedAt: number
+  expiresAt: number
+  status: 'init' | 'pending' | 'success' | 'expired' | 'cancel' | 'fail' | 'error'
+  error: string
+  botId?: string
+  secret?: string
+  timer: ReturnType<typeof setInterval> | null
+  polling: boolean
 }
 
 const HOME = homedir()
@@ -129,7 +171,8 @@ const MESSAGES_KEY = 'messages.v1'
 const MAX_MESSAGES = 50
 const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
-export const PLUGIN_VERSION = '0.14.0'
+const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
+export const PLUGIN_VERSION = '0.15.0'
 
 type RuntimeSettings = {
   dataDir: string
@@ -170,7 +213,7 @@ export function renderTemplate(template: string, vars: Record<string, string>): 
 
 function applyDataDir(value: string): void {
   const root = resolveDataDir(value, HOME)
-  settings.dataDir = root
+  settings.dataDir = value ? root : ''
   dirs.data = root
   dirs.inbox = join(root, 'inbox')
   dirs.replies = join(root, 'replies')
@@ -196,6 +239,11 @@ const cfg = {
   pluginDir: '',
   routes: [] as TargetRoute[],
 }
+
+let rawConfig: Record<string, unknown> = {}
+let secretsStore: Record<string, string> = {}
+const connections: ConnectionRuntime[] = []
+const qrSessions = new Map<string, QrSession>()
 
 /** 路由优先级：chatId 命中 → userId 命中 → 默认目标 */
 export function pickRouteTarget(routes: TargetRoute[], defaultTarget: string, chatId: string, userId: string): string {
@@ -260,10 +308,6 @@ export function pickDefaultAgentAddress(agents: AgentCandidate[]): string {
 
 function defaultTargetSpec(): string {
   return cfg.target.trim()
-}
-
-function resolveTargetSpec(_isGroup: boolean, chatId: string, userId: string): string {
-  return pickRouteTarget(cfg.routes, defaultTargetSpec(), chatId, userId)
 }
 
 async function resolveDefaultAgentAddress(): Promise<string> {
@@ -353,6 +397,317 @@ async function resolveSendTarget(spec: string): Promise<{ address: string; label
   return { address, label: address.startsWith('bot:') ? address.slice(4) : address }
 }
 
+const CONFIG_FILE = join(BRIDGE_DIR, 'config.json')
+
+function maskBotId(value: string): string {
+  const raw = String(value ?? '')
+  if (!raw) return '未设置'
+  if (raw.length <= 8) return `${raw.slice(0, 2)}…${raw.slice(-2)}`
+  return `${raw.slice(0, 4)}…${raw.slice(-4)}`
+}
+
+function normalizeRouteList(rawRoutes: unknown): TargetRoute[] {
+  if (!Array.isArray(rawRoutes)) return []
+  return rawRoutes
+    .map((entry) => {
+      const target = readStringField(entry, 'target')
+      const chatId = readStringField(entry, 'chatId')
+      const userId = readStringField(entry, 'userId')
+      return target && (chatId || userId) ? { target, ...(chatId ? { chatId } : {}), ...(userId ? { userId } : {}) } : null
+    })
+    .filter((entry): entry is TargetRoute => entry !== null)
+}
+
+function normalizeConnectionConfig(entry: unknown, fallbackName = '企微 Bot'): ConnectionConfig | null {
+  if (typeof entry !== 'object' || entry === null) return null
+  const record = entry as Record<string, unknown>
+  const id = typeof record.id === 'string' && record.id.trim() ? record.id.trim() : `c_${randomUUID().slice(0, 8)}`
+  const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : fallbackName
+  const botId = typeof record.botId === 'string' ? record.botId.trim() : ''
+  const target = typeof record.target === 'string' && record.target.trim() ? record.target.trim() : cfg.target || 'default-agent'
+  const enabled = record.enabled !== false
+  const source = record.source === 'env' ? 'env' : undefined
+  if (!botId && source !== 'env') return null
+  return { id, name, botId, target, enabled, ...(source ? { source } : {}) }
+}
+
+/** Apply config.json (or a raw config object) to in-memory cfg/settings/dirs. Returns whether orcaWorktree was set. */
+function applyConfigObject(parsed: unknown): boolean {
+  const obj = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+  const has = (key: string): boolean => Object.prototype.hasOwnProperty.call(obj, key)
+  if (has('orcaTarget')) cfg.target = readStringField(obj, 'orcaTarget').trim()
+  let worktreeConfigured = false
+  if (has('orcaWorktree')) {
+    cfg.workspaceId = workspaceIdFromWorktree(readStringField(obj, 'orcaWorktree'))
+    worktreeConfigured = !!cfg.workspaceId
+  }
+  if (has('orcaPluginDir')) cfg.pluginDir = resolveReplyTarget(readStringField(obj, 'orcaPluginDir'))
+  if (has('dataDir')) applyDataDir(readStringField(obj, 'dataDir'))
+  const setNumber = (key: string, apply: (n: number) => void, min: number, max: number): void => {
+    const value = readNumberField(obj, key)
+    if (value !== undefined) apply(clampSetting(value, value, min, max))
+  }
+  setNumber('mediaRetryAttempts', (n) => (settings.mediaRetryAttempts = n), 1, 10)
+  setNumber('mediaRetryDelayMs', (n) => (settings.mediaRetryDelayMs = n), 0, 60000)
+  setNumber('streamTimeoutMs', (n) => (settings.streamTimeoutMs = n), 10000, 3600000)
+  setNumber('handoffTimeoutMs', (n) => (settings.handoffTimeoutMs = n), 10000, 600000)
+  setNumber('commandTimeoutMs', (n) => (settings.commandTimeoutMs = n), 1000, 600000)
+  setNumber('inboxRetentionDays', (n) => (settings.inboxRetentionDays = n), 0, 3650)
+  setNumber('maxMediaMB', (n) => (settings.maxMediaMB = n), 1, 2048)
+  if (has('handoffPrompt')) settings.handoffPrompt = typeof obj.handoffPrompt === 'string' ? obj.handoffPrompt : ''
+  if (has('replyPrompt')) settings.replyPrompt = typeof obj.replyPrompt === 'string' ? obj.replyPrompt : ''
+  if (has('orcaRoutes')) cfg.routes = normalizeRouteList(obj.orcaRoutes)
+  return worktreeConfigured
+}
+
+async function loadSecretsStore(): Promise<void> {
+  secretsStore = {}
+  try {
+    const parsed = JSON.parse(await readFile(SECRETS_FILE, 'utf8')) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value === 'string' && value) secretsStore[key] = value
+      }
+    }
+  } catch {}
+}
+
+async function persistSecretsStore(): Promise<void> {
+  await mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 }).catch(() => {})
+  await writeFile(SECRETS_FILE, JSON.stringify(secretsStore, null, 2) + '\n', { mode: 0o600 })
+  await chmod(SECRETS_FILE, 0o600).catch(() => {})
+}
+
+async function persistConfigFile(): Promise<void> {
+  await mkdir(BRIDGE_DIR, { recursive: true, mode: 0o700 }).catch(() => {})
+  await writeFile(CONFIG_FILE, JSON.stringify(rawConfig, null, 2) + '\n', { mode: 0o600 })
+  await chmod(CONFIG_FILE, 0o600).catch(() => {})
+}
+
+function connectionTargetSpec(runtime: ConnectionRuntime, chatId: string, userId: string): string {
+  return pickRouteTarget(cfg.routes, runtime.config.target || defaultTargetSpec(), chatId, userId)
+}
+
+function connectionViews(): Record<string, unknown>[] {
+  return connections.map((runtime) => ({
+    id: runtime.config.id,
+    name: runtime.config.name,
+    botId: runtime.config.botId,
+    botIdMasked: maskBotId(runtime.config.botId),
+    target: runtime.config.target,
+    targetLabel: targetLabel(runtime.config.target || defaultTargetSpec()),
+    enabled: runtime.config.enabled,
+    source: runtime.config.source ?? 'stored',
+    hasSecret: !!runtime.secret,
+    connected: runtime.connected,
+    reconnecting: runtime.reconnecting,
+    lastError: runtime.lastError,
+    since: runtime.since,
+    handled: runtime.handled,
+  }))
+}
+
+function persistedConnections(): Record<string, unknown>[] {
+  return connections.map((runtime) => ({
+    id: runtime.config.id,
+    name: runtime.config.name,
+    botId: runtime.config.botId,
+    target: runtime.config.target,
+    enabled: runtime.config.enabled,
+    ...(runtime.config.source ? { source: runtime.config.source } : {}),
+  }))
+}
+
+function ensureConnectionsPersisted(): void {
+  if (!Array.isArray(rawConfig.orcaConnections)) rawConfig.orcaConnections = persistedConnections()
+}
+
+function aggregateConnected(): boolean {
+  return connections.some((c) => c.connected)
+}
+
+function aggregateHandled(): number {
+  return connections.reduce((sum, c) => sum + c.handled, 0)
+}
+
+function aggregateLastError(): string {
+  const errored = connections.filter((c) => c.lastError).sort((a, b) => b.errorAt - a.errorAt)[0]
+  return errored?.lastError || status.lastError
+}
+
+function configView(): Record<string, unknown> {
+  return {
+    orcaTarget: cfg.target,
+    orcaWorktree: typeof rawConfig.orcaWorktree === 'string' ? rawConfig.orcaWorktree : '',
+    orcaPluginDir: typeof rawConfig.orcaPluginDir === 'string' ? rawConfig.orcaPluginDir : '',
+    dataDir: typeof rawConfig.dataDir === 'string' ? rawConfig.dataDir : '',
+    mediaRetryAttempts: settings.mediaRetryAttempts,
+    mediaRetryDelayMs: settings.mediaRetryDelayMs,
+    streamTimeoutMs: settings.streamTimeoutMs,
+    handoffTimeoutMs: settings.handoffTimeoutMs,
+    commandTimeoutMs: settings.commandTimeoutMs,
+    inboxRetentionDays: settings.inboxRetentionDays,
+    maxMediaMB: settings.maxMediaMB,
+    handoffPrompt: settings.handoffPrompt,
+    replyPrompt: settings.replyPrompt,
+    orcaRoutes: cfg.routes,
+    configPath: CONFIG_FILE,
+    secretsPath: SECRETS_FILE,
+    version: PLUGIN_VERSION,
+  }
+}
+
+function newRuntime(config: ConnectionConfig, secret: string): ConnectionRuntime {
+  const hasCreds = !!config.botId && !!secret
+  return {
+    config,
+    secret,
+    client: null,
+    connected: false,
+    lastError: hasCreds ? '' : 'missing Bot ID / Secret',
+    errorAt: hasCreds ? 0 : Date.now(),
+    since: 0,
+    handled: 0,
+    reconnecting: false,
+  }
+}
+
+async function loadConnections(): Promise<void> {
+  connections.length = 0
+  const rawConnections = rawConfig.orcaConnections
+  if (Array.isArray(rawConnections)) {
+    for (const entry of rawConnections) {
+      const config = normalizeConnectionConfig(entry, `企微 Bot ${connections.length + 1}`)
+      if (!config) continue
+      let secret = ''
+      if (config.source === 'env') {
+        const creds = await readCredentials()
+        if (!config.botId) config.botId = creds.id
+        secret = creds.key
+      } else {
+        secret = secretsStore[config.id] ?? ''
+      }
+      if (connections.some((c) => c.config.id === config.id)) continue
+      connections.push(newRuntime(config, secret))
+    }
+  } else {
+    const creds = await readCredentials()
+    if (creds.id && creds.key) {
+      connections.push(
+        newRuntime(
+          {
+            id: 'env',
+            name: '环境凭据',
+            botId: creds.id,
+            target: cfg.target || 'default-agent',
+            enabled: true,
+            source: 'env',
+          },
+          creds.key
+        )
+      )
+    }
+  }
+}
+
+function stopQrTimer(session: QrSession): void {
+  if (session.timer) {
+    clearInterval(session.timer)
+    session.timer = null
+  }
+}
+
+function cleanupQrSessions(): void {
+  for (const session of qrSessions.values()) stopQrTimer(session)
+  qrSessions.clear()
+}
+
+async function pollQrSession(session: QrSession): Promise<void> {
+  if (session.polling) return
+  if (session.status === 'success' || session.status === 'expired' || session.status === 'cancel' || session.status === 'fail') return
+  if (Date.now() > session.expiresAt) {
+    stopQrTimer(session)
+    session.status = 'expired'
+    session.error = '二维码已过期，请重新生成'
+    return
+  }
+  session.polling = true
+  try {
+    const result = await pollQrCode(session.scode)
+    if (result.kind === 'success') {
+      session.status = 'success'
+      session.botId = result.botId
+      session.secret = result.secret
+      session.error = ''
+      stopQrTimer(session)
+    } else if (result.kind === 'pending') {
+      session.status = 'pending'
+      session.error = ''
+    } else if (result.kind === 'init') {
+      session.status = 'init'
+      session.error = ''
+    } else if (result.kind === 'error') {
+      session.error = result.error
+    } else {
+      session.status = result.kind
+      session.error = result.error
+      stopQrTimer(session)
+    }
+  } finally {
+    session.polling = false
+  }
+}
+
+async function startQrSession(): Promise<{ ok: boolean; qrId?: string; svg?: string; expiresAt?: number; error?: string }> {
+  const sessionPruneBefore = Date.now() - 10 * 60 * 1000
+  for (const [id, s] of qrSessions) {
+    if (s.startedAt < sessionPruneBefore) {
+      stopQrTimer(s)
+      qrSessions.delete(id)
+    }
+  }
+  const started = await requestQrCode()
+  if (!started.ok) return { ok: false, error: started.error }
+  const qrId = `qr_${randomUUID().slice(0, 8)}`
+  const startedAt = Date.now()
+  let svg = ''
+  try {
+    svg = qrToSvg(started.authUrl, { title: '企业微信扫码创建 API 模式机器人' })
+  } catch (e) {
+    return { ok: false, error: `生成二维码失败: ${e instanceof Error ? e.message : String(e)}` }
+  }
+  const session: QrSession = {
+    qrId,
+    scode: started.scode,
+    authUrl: started.authUrl,
+    svg,
+    startedAt,
+    expiresAt: startedAt + QR_TTL_MS,
+    status: 'init',
+    error: '',
+    timer: null,
+    polling: false,
+  }
+  session.timer = setInterval(() => {
+    void pollQrSession(session)
+  }, QR_POLL_INTERVAL_MS)
+  qrSessions.set(qrId, session)
+  return { ok: true, qrId, svg, expiresAt: session.expiresAt }
+}
+
+function qrStatusView(session: QrSession): Record<string, unknown> {
+  return {
+    ok: true,
+    qrId: session.qrId,
+    status: session.status,
+    ready: session.status === 'success',
+    error: session.error,
+    botIdMasked: session.botId ? maskBotId(session.botId) : '',
+    remainSec: Math.max(0, Math.ceil((session.expiresAt - Date.now()) / 1000)),
+  }
+}
+
+
 function clampLog(value: unknown, max = 220): string {
   const text =
     typeof value === 'string'
@@ -399,6 +754,7 @@ function createClientLogger(orca: OrcaWorkerApi): {
 
 /** 下载并解密媒体到 <dataDir>/inbox/<msgId>/ */
 async function downloadToInbox(
+  runtime: ConnectionRuntime,
   msgId: string,
   url: string | undefined,
   aesKey: string | undefined,
@@ -406,8 +762,8 @@ async function downloadToInbox(
 ): Promise<{ path: string; error: string }> {
   if (!url) return { path: '', error: 'missing url' }
   try {
-    if (!client?.downloadFile) return { path: '', error: 'client not ready' }
-    const { buffer, filename } = await client.downloadFile(url, aesKey)
+    if (!runtime.client?.downloadFile) return { path: '', error: 'client not ready' }
+    const { buffer, filename } = await runtime.client.downloadFile(url, aesKey)
     const bytes = Buffer.from(buffer)
     if (!bytes.length) throw new Error('empty media buffer')
     const maxBytes = settings.maxMediaMB * 1024 * 1024
@@ -490,8 +846,15 @@ function enqueueWrite(key: string, task: () => Promise<void>): Promise<void> {
 
 function statusSnapshot() {
   const target = defaultTargetSpec()
+  const connected = aggregateConnected()
+  const activeConnections = connections.filter((c) => c.connected)
   return {
     ...status,
+    connected,
+    botId: connections[0]?.config.botId || '',
+    lastError: aggregateLastError(),
+    since: activeConnections.length ? Math.min(...activeConnections.map((c) => c.since || Date.now())) : 0,
+    handled: aggregateHandled(),
     target,
     targetLabel: target ? targetLabel(target) : '未配置',
     dispatcher: dispatcherHandle,
@@ -499,6 +862,8 @@ function statusSnapshot() {
     queued: inboundQueue.length,
     active: activeInbound,
     retrying: retryingFailed,
+    connections: connections.length,
+    connectedConnections: activeConnections.length,
   }
 }
 
@@ -575,7 +940,6 @@ function drainInbound(): void {
   }
 }
 
-let client: WecomClient | null = null
 let orcaRef: OrcaWorkerApi | null = null
 let dispatcherHandle = ''
 
@@ -583,17 +947,24 @@ const THINK_OPEN = "<think>"
 const THINK_CLOSE = "</think>"
 
 type ActiveStream = {
+  key: string
   frame: unknown
   streamId: string
   chatId: string
   msgId: string
+  connectionId: string
+  client: WecomClient
   closed: boolean
   chain: Promise<void>
   timer: ReturnType<typeof setTimeout>
 }
 
-/** 按 msgId 保存：每个入站消息帧有独立的 replyStream 上下文，同会话排队消息互不覆盖 */
+/** 按 connectionId:msgId 保存：每条入站消息拥有独立流式卡片，同会话排队消息互不覆盖 */
 const activeStreams = new Map<string, ActiveStream>()
+
+function streamKey(connectionId: string, msgId: string): string {
+  return `${connectionId}:${msgId}`
+}
 
 /** 企微流式卡片：思考中保持 think 标签未闭合；finish 时只留最终正文 */
 function streamContent(thinking: string, answer = '', finish = false): string {
@@ -604,42 +975,58 @@ function streamContent(thinking: string, answer = '', finish = false): string {
   return ans ? `${THINK_OPEN}${think}${THINK_CLOSE}\n${ans}` : `${THINK_OPEN}${think}`
 }
 
-function startReplyStream(rawFrame: unknown, chatId: string, msgId: string, thinking: string): void {
-  const c = client
+function startReplyStream(
+  runtime: ConnectionRuntime,
+  rawFrame: unknown,
+  chatId: string,
+  msgId: string,
+  thinking: string
+): void {
+  const c = runtime.client
   if (!c || typeof c.replyStream !== 'function') return
-  const existing = activeStreams.get(msgId)
+  const key = streamKey(runtime.config.id, msgId)
+  const existing = activeStreams.get(key)
   if (existing) {
     existing.closed = true
     clearTimeout(existing.timer)
-    activeStreams.delete(msgId)
+    activeStreams.delete(key)
   }
   const record: ActiveStream = {
+    key,
     frame: rawFrame,
     streamId: generateReqId('stream'),
     chatId,
     msgId,
+    connectionId: runtime.config.id,
+    client: c,
     closed: false,
     chain: Promise.resolve(),
     timer: undefined as unknown as ReturnType<typeof setTimeout>,
   }
-  activeStreams.set(msgId, record)
+  activeStreams.set(key, record)
   record.chain = record.chain
     .then(() => c.replyStream(rawFrame, record.streamId, streamContent(thinking), false))
     .then(() => {})
     .catch((e) => {
       record.closed = true
       clearTimeout(record.timer)
-      if (activeStreams.get(msgId) === record) activeStreams.delete(msgId)
+      if (activeStreams.get(key) === record) activeStreams.delete(key)
       orcaRef?.log(`replyStream start failed: ${e instanceof Error ? e.message : String(e)}`)
     })
   record.timer = setTimeout(() => {
-    void finishStream(msgId, chatId, '处理时间较长，结果稍后回复。')
+    void finishStream(runtime.config.id, msgId, chatId, '处理时间较长，结果稍后回复。')
   }, settings.streamTimeoutMs)
 }
 
-async function updateStream(msgId: string, chatId: string, thinking: string, answer = ''): Promise<void> {
-  const st = activeStreams.get(msgId)
-  const c = client
+async function updateStream(
+  connectionId: string,
+  msgId: string,
+  chatId: string,
+  thinking: string,
+  answer = ''
+): Promise<void> {
+  const st = activeStreams.get(streamKey(connectionId, msgId))
+  const c = st?.client
   if (!st || st.closed || st.chatId !== chatId || !c) return
   st.chain = st.chain
     .then(() => c.replyStream(st.frame, st.streamId, streamContent(thinking, answer), false))
@@ -650,13 +1037,14 @@ async function updateStream(msgId: string, chatId: string, thinking: string, ans
   await st.chain
 }
 
-async function finishStream(msgId: string, chatId: string, content: string): Promise<boolean> {
-  const st = activeStreams.get(msgId)
-  const c = client
+async function finishStream(connectionId: string, msgId: string, chatId: string, content: string): Promise<boolean> {
+  const key = streamKey(connectionId, msgId)
+  const st = activeStreams.get(key)
+  const c = st?.client
   if (!st || st.closed || st.chatId !== chatId || !c) return false
   st.closed = true
   clearTimeout(st.timer)
-  activeStreams.delete(msgId)
+  activeStreams.delete(key)
   try {
     await st.chain
     await c.replyStream(st.frame, st.streamId, streamContent('', content, true), true)
@@ -670,8 +1058,10 @@ async function finishStream(msgId: string, chatId: string, content: string): Pro
 /** 指定 msgId 时只结束该消息；未指定时按 FIFO 取该会话最早的未结束流 */
 function pickStreamForReply(chatId: string, msgId?: string): ActiveStream | undefined {
   if (msgId) {
-    const st = activeStreams.get(msgId)
-    return st && st.chatId === chatId && !st.closed ? st : undefined
+    for (const st of activeStreams.values()) {
+      if (st.msgId === msgId && st.chatId === chatId && !st.closed) return st
+    }
+    return undefined
   }
   for (const st of activeStreams.values()) {
     if (st.chatId === chatId && !st.closed) return st
@@ -682,7 +1072,7 @@ function pickStreamForReply(chatId: string, msgId?: string): ActiveStream | unde
 async function finishStreamForChat(chatId: string, content: string, msgId?: string): Promise<boolean> {
   const st = pickStreamForReply(chatId, msgId)
   if (!st) return false
-  return finishStream(st.msgId, st.chatId, content)
+  return finishStream(st.connectionId, st.msgId, st.chatId, content)
 }
 
 async function sendViaWecomCli(chatId: string, content: string): Promise<void> {
@@ -800,6 +1190,7 @@ export function parseParts(body: WecomFrame['body']): InboundPart[] {
 }
 
 async function fetchMedia(
+  runtime: ConnectionRuntime,
   item: InboundMedia,
   msgId: string,
   index: number
@@ -809,7 +1200,7 @@ async function fetchMedia(
   let lastError = ''
   const attempts = settings.mediaRetryAttempts
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const downloaded = await downloadToInbox(msgId, item.url, item.aeskey, fallbackName)
+    const downloaded = await downloadToInbox(runtime, msgId, item.url, item.aeskey, fallbackName)
     if (downloaded.path) return { path: downloaded.path, fromDownload: true, error: '' }
     lastError = downloaded.error || `download failed (attempt ${attempt})`
     if (attempt < attempts) await sleep(settings.mediaRetryDelayMs * attempt)
@@ -819,6 +1210,7 @@ async function fetchMedia(
 
 /** 把消息解析成有序文本块（对齐 DSH rich-content：按 wire order 保留全部块，单块失败不丢整条消息） */
 async function renderInbound(
+  runtime: ConnectionRuntime,
   parts: InboundPart[],
   msgId: string
 ): Promise<{ text: string; mediaErrors: string[] }> {
@@ -831,7 +1223,7 @@ async function renderInbound(
       continue
     }
     mediaIndex += 1
-    const result = await fetchMedia(part, msgId, mediaIndex)
+    const result = await fetchMedia(runtime, part, msgId, mediaIndex)
     const label = part.kind === 'image' ? '图片' : part.kind === 'file' ? '文件' : '视频'
     if (part.kind === 'file' && (part.filename || part.name)) {
       const title = String(part.filename ?? part.name)
@@ -949,21 +1341,25 @@ async function updateStatusBar(visible = true): Promise<void> {
   if (!orcaRef) return
   try {
     const failed = status.failedCount
-    const healthy = status.connected && failed === 0
+    const connected = aggregateConnected()
+    const connectedCount = connections.filter((c) => c.connected).length
+    const handled = aggregateHandled()
+    const healthy = connected && failed === 0
+    const lastErr = aggregateLastError()
     await orcaRef.host.call('statusBar.update', {
       id: 'wecom',
-      text: status.connected
+      text: connected
         ? failed > 0
-          ? `WeCom ${status.handled} · ${failed} failed`
-          : `WeCom ${status.handled}`
+          ? `WeCom ${handled} · ${failed} failed`
+          : `WeCom ${handled}`
         : 'WeCom offline',
       icon: 'bot',
-      tone: healthy ? 'success' : status.connected ? 'warning' : 'danger',
-      tooltip: status.connected
+      tone: healthy ? 'success' : connected ? 'warning' : 'danger',
+      tooltip: connected
         ? failed > 0
-          ? `${failed} failed message(s): ${status.lastMediaError || status.lastError || 'open WeCom Bridge panel'}`
-          : `dispatcher → ${targetLabel(defaultTargetSpec())}`
-        : status.lastError || 'not connected',
+          ? `${failed} failed message(s): ${status.lastMediaError || lastErr || 'open WeCom Bridge panel'}`
+          : `${connectedCount}/${connections.length} connected · dispatcher → ${targetLabel(defaultTargetSpec())}`
+        : lastErr || 'not connected',
       visible,
     })
   } catch (e) {
@@ -1180,56 +1576,75 @@ async function readCredentials(): Promise<{ id: string; key: string }> {
   }
 }
 
-async function startClient(orca: OrcaWorkerApi): Promise<void> {
-  const { id, key } = await readCredentials()
-  if (!id || !key) {
-    status.connected = false
-    status.lastError = 'missing Bot ID / Secret'
-    await updateStatusBar()
+function stopConnection(runtime: ConnectionRuntime): void {
+  const old = runtime.client
+  runtime.client = null
+  runtime.connected = false
+  runtime.reconnecting = false
+  try {
+    old?.disconnect()
+  } catch {}
+}
+
+async function startConnection(runtime: ConnectionRuntime, orca: OrcaWorkerApi): Promise<void> {
+  stopConnection(runtime)
+  if (!runtime.config.enabled) {
+    void updateStatusBar()
     broadcastStatus()
     return
   }
-  status.botId = id
+  if (!runtime.config.botId || !runtime.secret) {
+    runtime.connected = false
+    runtime.lastError = 'missing Bot ID / Secret'
+    runtime.errorAt = Date.now()
+    void updateStatusBar()
+    broadcastStatus()
+    return
+  }
 
   let created: WecomClient | null = null
   try {
     created = new WecomWsClient({
-      botId: id,
-      secret: key,
+      botId: runtime.config.botId,
+      secret: runtime.secret,
       logger: createClientLogger(orca),
     })
   } catch (e) {
-    status.connected = false
-    status.lastError = `init client failed: ${clampLog(e, 180)}`
-    await updateStatusBar()
+    runtime.connected = false
+    runtime.lastError = `init client failed: ${clampLog(e, 180)}`
+    runtime.errorAt = Date.now()
+    void updateStatusBar()
     broadcastStatus()
     return
   }
   if (!created) return
   const ws = created
-  client = ws
-  const isCurrent = (): boolean => client === ws
+  runtime.client = ws
+  const isCurrent = (): boolean => runtime.client === ws
 
   ws.on('authenticated', () => {
     if (!isCurrent()) return
-    status.connected = true
-    status.lastError = ''
-    status.since = Date.now()
-    orca.log(`WeCom 已连接，派发目标 ${defaultTargetSpec() || '(未配置)'}`)
+    runtime.connected = true
+    runtime.lastError = ''
+    runtime.errorAt = 0
+    runtime.since = Date.now()
+    orca.log(`[${runtime.config.name}] WeCom 已连接，派发目标 ${runtime.config.target || defaultTargetSpec() || '(未配置)'}`)
     void updateStatusBar()
     broadcastStatus()
   })
   ws.on('disconnected', (reason) => {
     if (!isCurrent()) return
-    status.connected = false
-    status.lastError = `disconnected: ${clampLog(reason, 160)}`
+    runtime.connected = false
+    runtime.lastError = `disconnected: ${clampLog(reason, 160)}`
+    runtime.errorAt = Date.now()
     void updateStatusBar()
     broadcastStatus()
   })
   ws.on('error', (e) => {
     if (!isCurrent()) return
-    status.connected = false
-    status.lastError = clampLog(e, 200)
+    runtime.connected = false
+    runtime.lastError = clampLog(e, 200)
+    runtime.errorAt = Date.now()
     void updateStatusBar()
     broadcastStatus()
   })
@@ -1247,13 +1662,14 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
     }
   ): Promise<void> => {
     const where = meta.isGroup ? '群聊' : '单聊'
-    const targetSpec = resolveTargetSpec(meta.isGroup, meta.chatId, meta.userId)
+    const targetSpec = connectionTargetSpec(runtime, meta.chatId, meta.userId)
     const targetDisplay = targetLabel(targetSpec)
+    const connectionName = runtime.config.name
     try {
       const { isGroup, userId, msgId, parts, who } = meta
       const chatId = meta.chatId
 
-      const { text, mediaErrors } = await renderInbound(parts, msgId)
+      const { text, mediaErrors } = await renderInbound(runtime, parts, msgId)
       if (!text) {
         upsertMessage({
           id: `${msgId}-${Date.now()}`,
@@ -1269,9 +1685,10 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           state: 'failed',
           note: '消息内容为空，已跳过',
           target: targetDisplay,
+          connection: connectionName,
           mediaErrors: [],
         })
-        await finishStream(msgId, chatId, '消息内容为空，未处理。')
+        await finishStream(runtime.config.id, msgId, chatId, '消息内容为空，未处理。')
         return
       }
 
@@ -1291,7 +1708,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         item.ok = true
         item.note = `→ ${targetDisplay}（${receipt}）${mediaErrors.length ? '；媒体获取失败已入失败队列' : ''}`
         pushDispatched(item)
-        status.handled += 1
+        runtime.handled += 1
         void updateStatusBar()
         upsertMessage({
           id: `${msgId}-${Date.now()}`,
@@ -1307,6 +1724,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           state: mediaErrors.length ? 'failed' : 'delivered',
           note: mediaErrors.length ? `媒体下载失败: ${mediaErrors.join('; ')}` : `→ ${targetDisplay}（${receipt}）`,
           target: targetDisplay,
+          connection: connectionName,
           mediaErrors,
         })
         if (mediaErrors.length) {
@@ -1320,6 +1738,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
             who,
             target: targetSpec,
             targetLabel: targetDisplay,
+            connectionId: runtime.config.id,
+            connectionName,
             rawFrame: raw,
             error: 'media failed',
             mediaErrors,
@@ -1328,17 +1748,17 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         } else {
           removeFailed(msgId)
         }
-        await updateStream(msgId, chatId, `已交给 ${targetDisplay} 处理，正在等待回复…`)
+        await updateStream(runtime.config.id, msgId, chatId, `已交给 ${targetDisplay} 处理，正在等待回复…`)
         await orca.host
           .call('notifications.show', {
-            title: `WeCom · ${who}`,
+            title: `WeCom · ${who} · ${connectionName}`,
             body: `已交给 ${targetDisplay}: ${text.replace(/\s+/g, ' ').slice(0, 90)}`,
           })
           .catch(() => {})
       } catch (e) {
         item.note = clampLog(e, 200) || 'dispatch failed'
         pushDispatched(item)
-        orca.log(`派发失败: ${item.note}`)
+        orca.log(`[${connectionName}] 派发失败: ${item.note}`)
         upsertMessage({
           id: `${msgId}-${Date.now()}`,
           msgId,
@@ -1353,6 +1773,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           state: 'failed',
           note: item.note,
           target: targetDisplay,
+          connection: connectionName,
           mediaErrors,
         })
         rememberFailed({
@@ -1365,12 +1786,14 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           who,
           target: targetSpec,
           targetLabel: targetDisplay,
+          connectionId: runtime.config.id,
+          connectionName,
           rawFrame: raw,
           error: item.note,
           mediaErrors,
           dispatched: false,
         })
-        await finishStream(msgId, chatId, '处理失败，请稍后重试。')
+        await finishStream(runtime.config.id, msgId, chatId, '处理失败，请稍后重试。')
       }
     } catch (e) {
       const message = clampLog(e, 200) || 'unknown error'
@@ -1390,6 +1813,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         state: 'failed',
         note: status.lastError,
         target: targetDisplay,
+        connection: connectionName,
         mediaErrors: [],
       })
       rememberFailed({
@@ -1402,6 +1826,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         who: meta.who,
         target: targetSpec,
         targetLabel: targetDisplay,
+        connectionId: runtime.config.id,
+        connectionName,
         rawFrame: raw,
         error: status.lastError,
         mediaErrors: [],
@@ -1409,7 +1835,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
       })
       bumpHealth()
       void updateStatusBar()
-      if (meta.chatId) await finishStream(meta.msgId, meta.chatId, '处理失败，请稍后重试。').catch(() => {})
+      if (meta.chatId) await finishStream(runtime.config.id, meta.msgId, meta.chatId, '处理失败，请稍后重试。').catch(() => {})
     }
   }
 
@@ -1421,16 +1847,16 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
     const rawMsgId = String(body.msgid ?? '').trim()
     const msgId = rawMsgId || `local-${randomUUID()}`
     if (!chatId) {
-      orcaRef?.log(`忽略无会话标识消息 msgid=${msgId}`)
+      orcaRef?.log(`[${runtime.config.name}] 忽略无会话标识消息 msgid=${msgId}`)
       return
     }
     if (rawMsgId && (seenMsgIds.has(msgId) || inflightMsgIds.has(msgId))) {
-      orcaRef?.log(`忽略重复消息 msgid=${msgId}`)
+      orcaRef?.log(`[${runtime.config.name}] 忽略重复消息 msgid=${msgId}`)
       return
     }
     const parts = parseParts(body)
     if (!parts.length) {
-      orcaRef?.log(`忽略空消息 msgid=${msgId}`)
+      orcaRef?.log(`[${runtime.config.name}] 忽略空消息 msgid=${msgId}`)
       return
     }
     const where = isGroup ? '群聊' : '单聊'
@@ -1438,7 +1864,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
     const msgtype = String(body.msgtype ?? '')
     if (rawMsgId) inflightMsgIds.add(msgId)
     // 先开流式回执再入队，避免同会话排队太久超出企微回调窗口
-    startReplyStream(raw, chatId, msgId, '正在阅读消息…')
+    startReplyStream(runtime, raw, chatId, msgId, '正在阅读消息…')
     upsertMessage({
       id: `${msgId}-${Date.now()}`,
       msgId,
@@ -1452,10 +1878,11 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
       parts: describeParts(parts),
       state: 'processing',
       note: '已接收，排队处理中',
-      target: targetLabel(resolveTargetSpec(isGroup, chatId, userId)),
+      target: targetLabel(connectionTargetSpec(runtime, chatId, userId)),
+      connection: runtime.config.name,
       mediaErrors: [],
     })
-    enqueueInbound(chatId, async () => {
+    enqueueInbound(`${runtime.config.id}:${chatId}`, async () => {
       try {
         await processMessage(raw, { chatId, isGroup, userId, msgId, parts, msgtype, who })
       } finally {
@@ -1476,9 +1903,10 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
   try {
     ws.connect()
   } catch (e) {
-    status.connected = false
-    status.lastError = `connect failed: ${clampLog(e, 180)}`
-    await updateStatusBar()
+    runtime.connected = false
+    runtime.lastError = `connect failed: ${clampLog(e, 180)}`
+    runtime.errorAt = Date.now()
+    void updateStatusBar()
     broadcastStatus()
   }
 }
@@ -1489,42 +1917,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   let worktreeConfigured = false
   try {
-    const parsed: unknown = JSON.parse(await readFile(join(BRIDGE_DIR, 'config.json'), 'utf8'))
-    const target = readStringField(parsed, 'orcaTarget')
-    const worktree = readStringField(parsed, 'orcaWorktree')
-    const pluginDir = readStringField(parsed, 'orcaPluginDir')
-    const dataDir = readStringField(parsed, 'dataDir')
-    if (target) cfg.target = target
-    if (dataDir) applyDataDir(dataDir)
-    settings.mediaRetryAttempts = clampSetting(readNumberField(parsed, 'mediaRetryAttempts'), settings.mediaRetryAttempts, 1, 10)
-    settings.mediaRetryDelayMs = clampSetting(readNumberField(parsed, 'mediaRetryDelayMs'), settings.mediaRetryDelayMs, 0, 60000)
-    settings.streamTimeoutMs = clampSetting(readNumberField(parsed, 'streamTimeoutMs'), settings.streamTimeoutMs, 10000, 3600000)
-    settings.handoffTimeoutMs = clampSetting(readNumberField(parsed, 'handoffTimeoutMs'), settings.handoffTimeoutMs, 10000, 600000)
-    settings.commandTimeoutMs = clampSetting(readNumberField(parsed, 'commandTimeoutMs'), settings.commandTimeoutMs, 1000, 600000)
-    settings.inboxRetentionDays = clampSetting(readNumberField(parsed, 'inboxRetentionDays'), settings.inboxRetentionDays, 0, 3650)
-    settings.maxMediaMB = clampSetting(readNumberField(parsed, 'maxMediaMB'), settings.maxMediaMB, 1, 2048)
-    const handoffPrompt = readStringField(parsed, 'handoffPrompt')
-    if (handoffPrompt) settings.handoffPrompt = handoffPrompt
-    const replyPrompt = readStringField(parsed, 'replyPrompt')
-    if (replyPrompt) settings.replyPrompt = replyPrompt
-    // config 里的格式是 id:<workspace-id>::<path>；host 的 workspaceId 正是 <workspace-id>::<path>
-    if (worktree) {
-      cfg.workspaceId = workspaceIdFromWorktree(worktree)
-      worktreeConfigured = !!cfg.workspaceId
-    }
-    if (pluginDir) cfg.pluginDir = resolveReplyTarget(pluginDir)
-    const rawRoutes =
-      typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { orcaRoutes?: unknown }).orcaRoutes)
-        ? (parsed as { orcaRoutes?: unknown[] }).orcaRoutes ?? []
-        : []
-    cfg.routes = rawRoutes
-      .map((entry) => {
-        const target = readStringField(entry, 'target')
-        const chatId = readStringField(entry, 'chatId')
-        const userId = readStringField(entry, 'userId')
-        return target && (chatId || userId) ? { target, ...(chatId ? { chatId } : {}), ...(userId ? { userId } : {}) } : null
-      })
-      .filter((entry): entry is TargetRoute => entry !== null)
+    const parsed: unknown = JSON.parse(await readFile(CONFIG_FILE, 'utf8'))
+    rawConfig = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+    worktreeConfigured = applyConfigObject(rawConfig)
     orca.log(`orcaRoutes=${cfg.routes.length}`)
   } catch (e) {
     status.configError = clampLog(e, 200)
@@ -1538,7 +1933,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       orca.log(`未配置 orcaWorktree，使用当前聚焦工作区 ${cfg.workspaceId}`)
     }
   }
-  orca.log(`默认派发目标: ${defaultTargetSpec() || '(未配置)'}`)
+  await loadSecretsStore()
+  await loadConnections()
+  orca.log(`默认派发目标: ${defaultTargetSpec() || '(未配置)'}, connections=${connections.length}`)
   orca.log(`回复目标顺序: ${replyTargets(cfg.pluginDir).join(' → ')}`)
   orca.log(
     `运行设置: dataDir=${dirs.data}, mediaRetry=${settings.mediaRetryAttempts}x${settings.mediaRetryDelayMs}ms, streamTimeout=${settings.streamTimeoutMs}ms, handoffTimeout=${settings.handoffTimeoutMs}ms, retention=${settings.inboxRetentionDays}d, maxMedia=${settings.maxMediaMB}MB`
@@ -1615,6 +2012,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         state: finalState,
         note,
         target: typeof record.target === 'string' && record.target ? record.target : targetLabel(defaultTargetSpec()),
+        ...(typeof record.connection === 'string' ? { connection: record.connection } : {}),
         mediaErrors: Array.isArray(record.mediaErrors)
           ? record.mediaErrors.filter((item): item is string => typeof item === 'string')
           : [],
@@ -1668,6 +2066,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
           typeof record.targetLabel === 'string' && record.targetLabel
             ? record.targetLabel
             : targetLabel(defaultTargetSpec()),
+        ...(typeof record.connectionId === 'string' ? { connectionId: record.connectionId } : {}),
+        ...(typeof record.connectionName === 'string' ? { connectionName: record.connectionName } : {}),
         rawFrame: record.rawFrame,
         error: typeof record.error === 'string' ? record.error : '',
         mediaErrors: Array.isArray(record.mediaErrors)
@@ -1743,6 +2143,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         replyPromptSet: !!settings.replyPrompt.trim(),
       },
       failed: failedQueue.map(({ rawFrame: _rawFrame, ...rest }) => rest),
+      connections: connectionViews(),
+      config: configView(),
       recentMessages: messageLog.slice(0, 10),
       recentDispatched: dispatched.slice(0, 10),
     })
@@ -1777,7 +2179,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             if (existing) upsertMessage({ ...existing, note: '重试跳过：原始消息内容为空' })
             continue
           }
-          const { text, mediaErrors } = await renderInbound(parts, entry.msgId)
+          const runtime = connections.find((c) => c.id === entry.connectionId) || connections[0]
+          if (!runtime) throw new Error('对应 Bot 连接已删除，无法重试')
+          const { text, mediaErrors } = await renderInbound(runtime, parts, entry.msgId)
           if (!text) {
             skipped += 1
             removeFailed(entry.msgId)
@@ -1830,6 +2234,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             state: mediaErrors.length ? 'failed' : 'delivered',
             note: mediaErrors.length ? `重试后仍存在媒体下载失败: ${mediaErrors.join('; ')}` : `重试成功 → ${targetDisplay}（${receipt}）`,
             target: targetDisplay,
+            connection: entry.connectionName || runtime.config.name,
             mediaErrors,
           })
         } catch (e) {
@@ -1850,6 +2255,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             state: 'failed',
             note: `重试失败: ${entry.error}`,
             target: entry.targetLabel || targetLabel(entry.target || defaultTargetSpec()),
+            ...(entry.connectionName ? { connection: entry.connectionName } : {}),
             mediaErrors: Array.isArray(entry.mediaErrors) ? entry.mediaErrors : [],
           })
         }
@@ -1892,23 +2298,196 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }
     }
   })
+  orca.panels.handle('wecom.connections', () =>
+    sanitize({ ok: true, connections: connectionViews(), config: configView() })
+  )
+  orca.panels.handle('wecom.config.get', () =>
+    sanitize({ ok: true, config: configView(), connections: connectionViews() })
+  )
+  orca.panels.handle('wecom.config.save', async (data: unknown) => {
+    const input = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {}
+    const next: Record<string, unknown> = { ...rawConfig }
+    const has = (key: string): boolean => Object.prototype.hasOwnProperty.call(input, key)
+    const setText = (key: string, trim = true): void => {
+      if (!has(key)) return
+      const value = typeof input[key] === 'string' ? (input[key] as string) : ''
+      const final = trim ? value.trim() : value
+      if (final) next[key] = final
+      else delete next[key]
+    }
+    setText('orcaTarget')
+    setText('orcaWorktree')
+    setText('orcaPluginDir')
+    setText('dataDir')
+    setText('handoffPrompt', false)
+    setText('replyPrompt', false)
+    const numericRanges: [string, number, number][] = [
+      ['mediaRetryAttempts', 1, 10],
+      ['mediaRetryDelayMs', 0, 60000],
+      ['streamTimeoutMs', 10000, 3600000],
+      ['handoffTimeoutMs', 10000, 600000],
+      ['commandTimeoutMs', 1000, 600000],
+      ['inboxRetentionDays', 0, 3650],
+      ['maxMediaMB', 1, 2048],
+    ]
+    for (const [key, min, max] of numericRanges) {
+      if (!has(key)) continue
+      const value = readNumberField(input, key)
+      if (value !== undefined) next[key] = clampSetting(value, value, min, max)
+    }
+    if (has('orcaRoutes')) next.orcaRoutes = normalizeRouteList(input.orcaRoutes)
+    rawConfig = next
+    await persistConfigFile()
+    applyConfigObject(rawConfig)
+    if (!cfg.workspaceId) {
+      const ctx = await orca.host.call('workspace.readContext').catch(() => null)
+      if (ctx?.workspaceId) cfg.workspaceId = ctx.workspaceId
+    }
+    status.configError = ''
+    orca.log('配置已保存（部分全局项对新消息生效）')
+    await updateStatusBar()
+    broadcastChanged()
+    return sanitize({ ok: true, config: configView() })
+  })
+  orca.panels.handle('wecom.connection.save', async (data: unknown) => {
+    const input = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {}
+    try {
+      const rawId = readStringField(input, 'id').trim()
+      const existing = rawId ? connections.find((c) => c.config.id === rawId) : undefined
+      if (rawId && !existing) return { ok: false, error: '要编辑的连接不存在' }
+      const qrId = readStringField(input, 'qrId').trim()
+      let botId = readStringField(input, 'botId').trim()
+      let secret = readStringField(input, 'secret').trim()
+      if (qrId) {
+        const qr = qrSessions.get(qrId)
+        if (!qr || qr.status !== 'success' || !qr.botId || !qr.secret) {
+          return { ok: false, error: '二维码尚未扫码成功或已过期' }
+        }
+        botId = qr.botId
+        secret = qr.secret
+      }
+      if (!botId && existing) botId = existing.config.botId
+      const isEnv = existing?.config.source === 'env'
+      if (!botId) return { ok: false, error: 'BotID 不能为空' }
+      if (!secret && existing) secret = existing.secret
+      if (!secret && !isEnv) return { ok: false, error: 'Secret 不能为空' }
+      if (connections.some((c) => c.config.id !== existing?.config.id && c.config.botId === botId)) {
+        return { ok: false, error: '同一个 BotID 已在其他连接中使用（同一企微机器人不能同时连两处）' }
+      }
+      const name = readStringField(input, 'name').trim() || existing?.config.name || `企微 Bot ${connections.length + 1}`
+      const target = readStringField(input, 'target').trim() || existing?.config.target || cfg.target || 'default-agent'
+      const hasEnabled = Object.prototype.hasOwnProperty.call(input, 'enabled')
+      const enabled = hasEnabled ? input.enabled !== false : (existing?.config.enabled ?? true)
+      const id = existing?.config.id || `c_${randomUUID().slice(0, 8)}`
+      const config: ConnectionConfig = {
+        id,
+        name,
+        botId,
+        target,
+        enabled,
+        ...(isEnv ? { source: 'env' as const } : {}),
+      }
+      let runtime: ConnectionRuntime
+      if (existing) {
+        runtime = existing
+        stopConnection(runtime)
+        runtime.config = config
+        runtime.secret = secret || runtime.secret
+        runtime.lastError = ''
+        runtime.errorAt = 0
+      } else {
+        runtime = newRuntime(config, secret)
+        connections.push(runtime)
+      }
+      if (!isEnv && runtime.secret) {
+        secretsStore[id] = runtime.secret
+        await persistSecretsStore()
+      }
+      rawConfig.orcaConnections = persistedConnections()
+      await persistConfigFile()
+      if (qrId) {
+        const qr = qrSessions.get(qrId)
+        if (qr) {
+          stopQrTimer(qr)
+          qrSessions.delete(qrId)
+        }
+      }
+      if (config.enabled) await startConnection(runtime, orca)
+      else stopConnection(runtime)
+      void updateStatusBar()
+      broadcastChanged()
+      orca.log(`已保存 Bot 连接: ${name} (${maskBotId(botId)}) → ${target}`)
+      return sanitize({ ok: true, id, connections: connectionViews() })
+    } catch (e) {
+      return sanitize({ ok: false, error: clampLog(e, 200) || '保存连接失败' })
+    }
+  })
+  orca.panels.handle('wecom.connection.delete', async (data: unknown) => {
+    const id = readStringField(data, 'id').trim()
+    const index = connections.findIndex((c) => c.config.id === id)
+    if (index < 0) return sanitize({ ok: false, error: '连接不存在' })
+    const [runtime] = connections.splice(index, 1)
+    stopConnection(runtime)
+    delete secretsStore[id]
+    rawConfig.orcaConnections = persistedConnections()
+    await persistConfigFile()
+    await persistSecretsStore()
+    void updateStatusBar()
+    broadcastChanged()
+    orca.log(`已删除 Bot 连接: ${runtime.config.name}`)
+    return sanitize({ ok: true, connections: connectionViews() })
+  })
+  orca.panels.handle('wecom.connection.action', async (data: unknown) => {
+    const id = readStringField(data, 'id').trim()
+    const action = readStringField(data, 'action').trim()
+    const runtime = connections.find((c) => c.config.id === id)
+    if (!runtime) return sanitize({ ok: false, error: '连接不存在' })
+    if (action === 'connect' || action === 'reconnect') {
+      runtime.config.enabled = true
+      rawConfig.orcaConnections = persistedConnections()
+      await persistConfigFile()
+      await startConnection(runtime, orca)
+    } else if (action === 'disconnect') {
+      runtime.config.enabled = false
+      rawConfig.orcaConnections = persistedConnections()
+      await persistConfigFile()
+      stopConnection(runtime)
+    } else {
+      return sanitize({ ok: false, error: `未知操作: ${action}` })
+    }
+    void updateStatusBar()
+    broadcastChanged()
+    return sanitize({ ok: true, connections: connectionViews() })
+  })
+  orca.panels.handle('wecom.qr.start', async () => sanitize(await startQrSession()))
+  orca.panels.handle('wecom.qr.status', (data: unknown) => {
+    const qrId = readStringField(data, 'qrId').trim()
+    const session = qrSessions.get(qrId)
+    if (!session) return sanitize({ ok: false, error: '二维码会话不存在或已过期' })
+    return sanitize(qrStatusView(session))
+  })
+  orca.panels.handle('wecom.qr.cancel', (data: unknown) => {
+    const qrId = readStringField(data, 'qrId').trim()
+    const session = qrSessions.get(qrId)
+    if (session) {
+      stopQrTimer(session)
+      qrSessions.delete(qrId)
+    }
+    return sanitize({ ok: true })
+  })
   const reconnectHandler = async (): Promise<{ ok: boolean; error?: string }> => {
     if (reconnecting) return { ok: false, error: 'reconnect already in progress' }
     reconnecting = true
     try {
-      const old = client
-      client = null
-      status.connected = false
-      try {
-        old?.disconnect()
-      } catch {}
       try {
         dispatcherHandle = await ensureDispatcher(orca)
       } catch (e) {
         status.lastError = `派发终端不可用: ${clampLog(e, 160)}`
         orca.log(status.lastError)
       }
-      await startClient(orca)
+      for (const runtime of connections) {
+        if (runtime.config.enabled) await startConnection(runtime, orca)
+      }
       await updateStatusBar()
       broadcastStatus()
       return sanitize({ ok: true })
@@ -1935,10 +2514,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       : `重试未执行: ${result.error ?? 'unknown'}`
   })
 
-  await startClient(orca)
+  for (const runtime of connections) await startConnection(runtime, orca)
   await updateStatusBar()
   broadcastChanged()
-  orca.log(`worker ready: target=${defaultTargetSpec() || '(none)'}, dispatcher=${dispatcherHandle || '(none)'}`)
+  orca.log(
+    `worker ready: target=${defaultTargetSpec() || '(none)'}, connections=${connections.length}, dispatcher=${dispatcherHandle || '(none)'}`
+  )
 }
 
 export async function deactivate(): Promise<void> {
@@ -1947,11 +2528,8 @@ export async function deactivate(): Promise<void> {
     clearTimeout(st.timer)
   }
   activeStreams.clear()
-  const old = client
-  client = null
-  try {
-    old?.disconnect()
-  } catch {}
+  cleanupQrSessions()
+  for (const runtime of connections) stopConnection(runtime)
   void orcaRef?.host.call('statusBar.update', { id: 'wecom', visible: false }).catch(() => {})
   if (orcaRef) {
     await persistSeenNow().catch(() => {})

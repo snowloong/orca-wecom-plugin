@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "wecom-bridge",
   "name": "WeCom Bridge",
-  "version": "0.14.0",
-  "description": "Bridges the WeCom (企业微信) AI Bot long connection to Orca: hands text, images, files and voice messages to a Bot, worker or default agent, with per-chat FIFO queuing, streaming replies, a message ledger, media decrypt/retry and configurable prompts.",
+  "version": "0.15.0",
+  "description": "Bridges the WeCom (企业微信) AI Bot long connection to Orca: manage multiple bots with QR setup or manual secrets, configure targets/retry/timeouts/prompts, and hand text, images, files and voice messages to a Bot, worker or default agent with streaming replies, a message ledger and failed retry.",
   "engines": {
     "orca": ">=1.4.259"
   },
@@ -30,8 +30,7 @@
         "id": "wecom-bridge",
         "title": "WeCom Bridge",
         "icon": "bot",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "src/panel.html"
       }
     ],
     "statusBarItems": [
@@ -80,6 +79,11 @@
       "path": "images/screenshot-targets.png",
       "alt": "WeCom Bridge handoff targets and configurable runtime options",
       "caption": "Bot, worker and agent targets with configurable runtime"
+    },
+    {
+      "path": "images/screenshot-bots.png",
+      "alt": "WeCom Bridge integrated panel: message ledger, Bot connection management and QR setup",
+      "caption": "Integrated panel: message ledger, Bot connections with QR setup and configuration (sample data)"
     }
   ]
 }

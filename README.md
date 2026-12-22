@@ -2,9 +2,9 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.14.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.15.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
-A trusted-worker plugin for [Orca](https://orca.dev) that holds the WeCom (企业微信) API-mode long connection (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
+A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCom (企业微信) API-mode long connections (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 
 ---
 
@@ -33,7 +33,7 @@ WeCom user sees the reply (streaming card finished or a normal message)
 
 Key properties:
 
-- **One long connection**: this worker is the only holder of the API-mode bot connection.
+- **Multi-bot connections**: one worker manages one or more API-mode bots. Each bot keeps its own long connection, status and counter; a BotID cannot be connected twice. Connections can be created with WeCom QR login or manually; Secrets live in `~/.wecom-bridge/secrets.json` (0600) and are never returned to the panel or logs.
 - **Target-agnostic handoff**: `orcaTarget` accepts a Bot (`bot:<name>`), a worker (`dispatch:<id>` / `worker:<id>`), a coordinator Run (`run:<id>`), a chat agent (`orca_session_id:<id>` / `session:<id>`), a terminal agent (`term_<handle>` / `terminal:<handle>`), or `default-agent` (resolves the most active open agent in the dispatcher workspace at handoff time).
 - **Inbound parsing**: text, image, mixed (ordered text/image/file/video), file, video, voice transcript.
 - **Media handling**: downloads and decrypts via the built-in WeCom client (`url + aeskey`, 3 attempts with backoff, no ambiguous cache fallback), 200 MB cap, filename sanitization, signature-based extension sniffing, `0600` files in `0700` directories.
@@ -52,7 +52,7 @@ Key properties:
 - **WeCom API-mode AI Bot** (智能机器人, long-connection/API mode): `Bot ID` and `Secret` from the WeCom admin console.
 - **An Orca target** reachable through `orca orchestration send`: a Bot (`bot:<name>`), a worker (`dispatch:<id>`), a Run (`run:<id>`), a chat/terminal agent, or an open default agent in the dispatcher workspace. Configure via `orcaTarget` / `orcaRoutes[].target`.
 - **Orca CLI** `orca` executable on the host, plus `wecom-cli` installed and authorized if you use the fallback reply path, and `python3` for the recommended `wecom.reply` command.
-- **Config file** at `~/.wecom-bridge/config.json` (see below). The worker logs `configError` in the panel when it is missing or unreadable.
+- **Config file** at `~/.wecom-bridge/config.json` (see below). The integrated panel can save config fields and create/edit/remove bot connections; Secrets are stored separately in `~/.wecom-bridge/secrets.json` (mode `0600`). The worker logs `configError` in the panel when the config is missing or unreadable.
 
 Tested on macOS (Apple Silicon). Other hosts may need `orca` / `wecom-cli` in `PATH`; `orcaWorktree` is optional (focused-workspace fallback) and `orcaPluginDir` is optional (plugin-key fallback).
 
@@ -273,37 +273,31 @@ Important for bots:
 
 ### 5.3 Orca panel (WeCom Bridge)
 
-Open **WeCom Bridge** from Orca's right sidebar (panel id `wecom-bridge`).
+Open **WeCom Bridge** from Orca's right sidebar (panel id `wecom-bridge`). Everything is in this single panel; there is no separate configuration tab.
 
-Header and controls:
+Header and live status:
 
-- **Connection badge**: `connected` (green) / `offline` (red).
-- **Reconnect** (plug icon): reconnects the WebSocket and re-resolves the dispatcher terminal; disabled while busy.
-- **Retry failed messages** (warning icon): re-fetches media and re-dispatches queued failures; shows a summary hint when done (`Retry done: … succeeded, … failed, … skipped, … remaining`). Disabled when the failed queue is empty or while busy.
-- **Refresh message log** (refresh icon): immediately re-reads `wecom.status` and `wecom.messages`.
-- **Clear message log** (delete icon): clears the visible message ledger **and** dispatched history (persisted), while keeping the failed retry queue intact. Disabled while busy.
+- **Connection badge**: `connected` green / `offline` red; with multiple bots it shows `connected/total`.
+- **Header actions**: Reconnect (plug icon), Retry failed messages (rotate icon, **only shown when the failed queue is non-empty**; never a bare warning badge), Refresh, and Clear log (clears ledger + dispatched history; keeps the failed retry queue). All actions show a short result hint and disable themselves while busy.
+- Live lines: `dispatcher → <target> · N sent to Orca · N Bot(s)`, `sender terminal · <handle>`, and `health · failed queue N · media failures N · dispatch failures N · queued N` (plus `retrying`, `config error`, last media error / last error).
+- Tab bar (inside the panel): **消息 / Bot 连接 / 配置**. The active tab is kept client-side; only this one panel exists in Orca.
 
-Live status lines:
+Messages tab:
 
-- `dispatcher → <bot> · <handled> handed off`: target bot and successful handoff count.
-- `sender terminal · <handle>`: dispatcher terminal used for `orca orchestration send`.
-- `health · failed queue N · media failures N · dispatch failures N · queued N` (plus `· retrying` while a retry is running).
-- `last media error · …`, `config error · …`, last error message (truncated on screen).
+- Filter tabs **全部 (N) / 已送达 (N) / 失败 (N)** and a search box (msgId, sender, chat, state, target, connection, summary, note, parts).
+- Rows show state icon (green check delivered, amber warning only for failed rows, spinning sync processing), summary, and metadata: connection · chat · sender · state · relative time · target · note. Empty states are filter-aware.
+- Footer shows `更新于 <relative time>` and the last action/error hint.
 
-Message ledger:
+Bot connections tab:
 
-- Tabs: **Messages (N)** / **Delivered (N)** / **Failed (N)** (controlled tabs).
-- **Search** matches message id, sender, chat type, state, bot, summary, note and part summary.
-- Each row shows state icon (`check` delivered, `warning` failed, `refresh` processing), summary, and metadata: `where · who · state · relative time · parts/msgtype · note`.
-- Empty states are tab-aware (`No messages yet`, `No delivered messages`, `No failed messages`, `No matches`).
-- Footer shows `Updated <RelativeTime>` and last action/error hint.
+- Lists every bot connection with status pill (connected / offline / connecting / disabled), masked BotID, target, handled count, error line, and actions (连接/启用并连接, 重连, 断开, 编辑, 删除).
+- **扫码新建 API 模式机器人**: click 生成二维码 to call the WeCom QR flow; the QR is generated locally as SVG (white quiet zone), the panel polls status every 2s, then asks for a connection name + handoff target and saves the bot. The secret is returned only to the worker and stored with mode `0600`; it is never shown again.
+- **手动添加 / 编辑连接**: name, BotID, Secret (password input, blank keeps existing when editing), target, enabled. Duplicate BotIDs are rejected. Environment-credential connections are marked `环境凭据`; deleting the last explicit connection persists an empty `orcaConnections` list.
 
-Status bar item (`wecom`):
+Config tab:
 
-- `WeCom <handled>` when connected and no failures (success tone).
-- `WeCom <handled> · <N> failed` with warning tone when the failed queue is non-empty; tooltip shows the latest failure / media error / next step.
-- `WeCom offline` with danger tone when disconnected; tooltip shows `lastError` or `not connected`.
-- Hidden on plugin deactivate.
+- Save configuration from the same panel: `orcaTarget`, `orcaWorktree`, `orcaPluginDir`, `dataDir`, media retry attempts/delay, stream/handoff/command timeouts, retention days, media size cap, `orcaRoutes` JSON and `handoffPrompt` / `replyPrompt`.
+- Values are validated/clamped by the worker and written to `~/.wecom-bridge/config.json`; the footer shows the config path and plugin version. Connection and workspace changes apply on the next reconnect/restart, as noted in the tab.
 
 ### 5.4 Command palette
 
@@ -317,14 +311,23 @@ All requests are declared in `src/protocol.ts` and callable via the panel or `or
 
 | Request | Output | Notes |
 | --- | --- | --- |
-| `wecom.status` | `WecomStatus` | Connection, bot, dispatcher, counters, `queued` / `active` / `retrying`, `configError`, etc. |
+| `wecom.status` | `WecomStatus` | Aggregate connection state, target, dispatcher, counters, `queued` / `active` / `retrying`, `connections` / `connectedConnections`, `configError`, etc. |
 | `wecom.messages` | `{ messages: WecomMessageEntry[] }` | Recent message ledger (up to 50). |
 | `wecom.dispatched` | `{ dispatched: WecomDispatched[] }` | Recent handoffs (up to 20). |
 | `wecom.failed` | `{ failed: WecomFailedEntry[] }` | Failed queue entries without raw frames. |
 | `wecom.retryFailed` | `{ ok, total, succeeded, failed, remaining, skipped?, error? }` | Mutex-guarded (`ok:false` if already running). |
 | `wecom.clear` | `{ ok: true }` | Clears message ledger + dispatched history; keeps failed queue. |
 | `wecom.reconnect` | `{ ok, error? }` | Reconnects WebSocket and refreshes dispatcher; mutex-guarded. |
-| `wecom.diagnostics` | redacted support snapshot | Version, status, queue sizes, stream count, routes count, recent decrypted-free summaries. |
+| `wecom.diagnostics` | redacted support snapshot | Version, status, connection views, config, queue sizes, stream count, routes count, recent decrypted-free summaries. |
+| `wecom.connections` | `{ ok, connections, config }` | Bot connection list + config snapshot. |
+| `wecom.config.get` | `{ ok, config, connections }` | Read config and connection list for the integrated panel. |
+| `wecom.config.save` | `{ ok, config?, error? }` | Validate/clamp and persist config fields; updates runtime settings for new messages. |
+| `wecom.connection.save` | `{ ok, id?, connections?, error? }` | Create/update a bot connection (`qrId` or manual `botId` + `secret`). Secrets are never returned. |
+| `wecom.connection.delete` | `{ ok, connections?, error? }` | Stop and remove a connection; removes its stored secret. |
+| `wecom.connection.action` | `{ ok, connections?, error? }` | `data: { id, action: "connect" \| "disconnect" \| "reconnect" }`. |
+| `wecom.qr.start` | `{ ok, qrId?, svg?, expiresAt?, error? }` | Request a WeCom scan-to-create-bot QR; returns local SVG. |
+| `wecom.qr.status` | `{ ok, status?, ready?, botIdMasked?, remainSec?, error? }` | Poll QR status (`data: { qrId }`); success reveals only masked BotID to the panel. |
+| `wecom.qr.cancel` | `{ ok }` | Cancel and clear the QR session. |
 | `wecom.reply` | `{ ok, via?: "stream" \| "wecom-cli", error? }` | `data`: `{ chatId, content, msgId? }`; finishes that message's stream or oldest active stream in chat; falls back to `wecom-cli`. |
 
 Event pushed to panels:
@@ -386,7 +389,7 @@ orca plugin dev request <plugin-key-or-dir> wecom.diagnostics --json
 
 ## 7. Security, privacy and data locations
 
-- **Secrets**: `WECOM_BOT_ID` / `WECOM_BOT_SECRET` are read from env or `~/.zshenv`; never printed to logs by the plugin. The built-in client never logs raw frames or credentials (`aeskey` / media URLs / message text are not written to plugin logs).
+- **Secrets**: `WECOM_BOT_ID` / `WECOM_BOT_SECRET` are read from env or `~/.zshenv`; QR/manual connection secrets are stored in `~/.wecom-bridge/secrets.json` with mode `0600` (the data dir is `0700`) and are never returned to the panel or printed to logs. The built-in client never logs raw frames or credentials (`aeskey` / media URLs / message text are not written to plugin logs).
 - **Files and permissions**: downloaded media are written with mode `0600` inside `0700` directories under `<dataDir>/inbox/<msgId>/`; reply files live in `<dataDir>/replies/`; failed-queue spill files use `0600` in `0700` `<dataDir>/failed/`. `dataDir` defaults to `~/.wecom-bridge` (override with `WECOM_BRIDGE_DIR` or config `dataDir`).
 - **Retention**: inbox/replies older than `inboxRetentionDays` (default 7) are pruned on startup; failed queue holds at most 50 entries; ledger holds at most 50 messages; dispatched history 20; dedupe 24 h.
 - **Stored content**: raw inbound frames may be stored in the failed queue (Orca storage or the spill file) to allow retry, including message text and media metadata. Clear/retry or remove `~/.wecom-bridge/failed/` and reset the plugin storage if you need to purge immediately. Do not blindly delete `~/.wecom-bridge` if other tools on the machine keep unrelated files there.
@@ -400,13 +403,13 @@ orca plugin dev request <plugin-key-or-dir> wecom.diagnostics --json
 Repository layout:
 
 - `orca-plugin.json` — manifest (`trusted-worker`, panel `wecom-bridge`, status bar `wecom`, `engines.orca >=1.4.259`).
-- `src/worker.ts` — long connection, message parsing/rendering, media download, queue, failed queue, dedupe, streaming, Orca host handlers.
-- `src/panel.tsx` — Orca sidebar panel UI.
+- `src/worker.ts` — multi-bot connection manager, message parsing/rendering, media download, queue, failed queue, dedupe, streaming, config/QR/connection handlers.
+- `src/panel.html` — the single Orca sidebar panel UI (消息 / Bot 连接 / 配置 tabs; HTML/CSS/JS, no external dependencies).
 - `src/protocol.ts` — shared request/event typings.
-- `src/wecom-client.ts` — minimal built-in WeCom long-connection client (auth, heartbeat, reconnect, stream reply acks, media decrypt) with its own tests in `src/wecom-client.test.ts`.
+- `src/wecom-client.ts` — minimal built-in WeCom long-connection client (auth, heartbeat, reconnect, stream reply acks, media decrypt).
+- `src/wecom-qr.ts` — WeCom scan-to-create-bot protocol client/parsers; `src/qrcode.mjs` — vendored MIT QR generator (local SVG matrix).
 - `images/` — marketplace cover and screenshots (`cover.png`, `screenshot-panel.png`, `screenshot-targets.png`).
-- `src/worker.test.ts` / `src/panel.test.tsx` — tests run by `orca plugin test`.
-- `src/panel.check.ts` — panel check scenarios for `orca plugin check`.
+- `src/worker.test.ts` / `src/wecom-client.test.ts` — tests run by `orca plugin test`.
 
 Persistent state in Orca plugin storage: `dispatcher.v1`, `dispatched.v1`, `failed.v1`, `messages.v1`, `seen.v1` (plus spill file metadata when the failed queue exceeds 200 KB).
 
