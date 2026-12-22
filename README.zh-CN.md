@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.9.4** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.10.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给 Orca 里的 Bot。Bot 在自己的 Orca 会话里处理消息，并在原企业微信会话里回复。
 
@@ -142,6 +142,41 @@ export WECOM_BOT_SECRET="your-bot-secret"
 
 > **插件市场安装特别说明**：通常可以省略 `orcaPluginDir`。生成的回复命令会用 `orca plugin dev request <目标> wecom.reply --data <json> --json`（同时接受开发目录和插件 key）依次尝试：显式配置目标 → `snowloong.wecom-bridge` → `local.wecom-bridge`。只有安装到其他发布者/fork（例如 `<owner>.wecom-bridge`）时才需手动覆盖。
 
+#### 数据目录、重试/超时、保留期与提示词配置
+
+以下可选字段都写在同一个 `config.json` 中；数值会自动 clamp 到安全范围，修改后重载/重启插件生效。
+
+| 字段 | 默认值 | 范围 | 说明 |
+| --- | --- | --- | --- |
+| `dataDir` | `~/.wecom-bridge` | 路径 | 运行数据根目录，存放 `inbox/`、`replies/` 和 `failed/` 溢写文件。支持 `~/...`、绝对路径和相对 HOME 的路径。配置文件本身仍在 `~/.wecom-bridge/config.json`；如需连配置一起迁移，请在启动 Orca 前设置环境变量 `WECOM_BRIDGE_DIR`。 |
+| `mediaRetryAttempts` | `3` | `1`–`10` | 每个媒体附件下载/解密的尝试次数，用完仍失败则标记失败。 |
+| `mediaRetryDelayMs` | `500` | `0`–`60000` | 媒体重试基础退避时间：第 *n* 次等待 `n × mediaRetryDelayMs` 毫秒。 |
+| `streamTimeoutMs` | `480000`（8 分钟） | `10000`–`3600000` | 单条消息流式卡片超时；到时会以“处理时间较长，结果稍后回复。”结束卡片。 |
+| `handoffTimeoutMs` | `90000` | `10000`–`600000` | `orca orchestration send --type handoff` 的超时时间。 |
+| `commandTimeoutMs` | `60000` | `1000`–`600000` | 备用 `wecom-cli` 发送命令的超时时间。 |
+| `inboxRetentionDays` | `7` | `0`–`3650` | 启动时清理 `inbox/`、`replies/` 中超过该天数的条目；`0` 表示关闭自动清理。 |
+| `maxMediaMB` | `200` | `1`–`2048` | 单个媒体附件解密后的最大体积（MB）。 |
+| `handoffPrompt` | 内置提示词 | 字符串 | 可选的完整 handoff 正文模板，替换发给 Orca Bot 的默认提示词；支持下方占位符。 |
+| `replyPrompt` | `""` | 字符串 | 可选的附加回复要求，会追加到每次 handoff 末尾（默认正文或 `handoffPrompt` 之后），标题为“附加回复要求（来自插件配置 replyPrompt）”。 |
+
+调参与提示词示例：
+
+```json
+{
+  "dataDir": "~/.wecom-bridge-data",
+  "mediaRetryAttempts": 4,
+  "mediaRetryDelayMs": 800,
+  "streamTimeoutMs": 600000,
+  "handoffTimeoutMs": 120000,
+  "commandTimeoutMs": 60000,
+  "inboxRetentionDays": 14,
+  "maxMediaMB": 300,
+  "replyPrompt": "用中文简洁回复：先给结论，再列操作步骤；引用附件时说明依据，不要暴露本机绝对路径。"
+}
+```
+
+`handoffPrompt` 可用占位符（单次替换，插入内容不会被再次展开）：`{{bot}}`、`{{chatId}}`、`{{where}}`、`{{who}}`、`{{msgId}}`、`{{text}}`、`{{replyFile}}`、`{{replyCommand}}`、`{{fallbackCommand}}`、`{{defaultBody}}`。请保留 `{{msgId}}`、`{{replyFile}}`、`{{replyCommand}}`（或等价的自定义 `wecom.reply` 命令），Bot 才能结束流式卡片。省略 `handoffPrompt` 时使用内置正文（已包含回复方式、Markdown 限制和附件约定）。
+
 ### 4.3 验证是否工作
 
 1. 重载/重启插件。
@@ -175,12 +210,12 @@ orca plugin logs <plugin-key>
 - **群聊**：在群里 `@` 机器人，使用群 `chatid` 作为会话键；可通过 `orcaRoutes[].chatId` 为该群指定 Bot。
 - **单聊**：直接给机器人发消息，使用你的 `userid` 作为会话键；可通过 `orcaRoutes[].userId` 指定 Bot。
 - **支持的消息类型**：`text`、`image`、`mixed`（有序文本/图片/文件/视频）、`file`、`video`、`voice`（企业微信提供转写文本时使用）。
-- **媒体附件**：图片/文件/视频会下载解密到 `~/.wecom-bridge/inbox/<msgId>/`，派发消息里带本地绝对路径。下载 3 次仍失败时，文本仍会交给 Bot 并附带失败说明，同时进入失败队列等待重试。
+- **媒体附件**：图片/文件/视频会下载解密到 `<dataDir>/inbox/<msgId>/`（默认 `~/.wecom-bridge/inbox/<msgId>/`），派发消息里带本地绝对路径。达到配置的尝试次数（`mediaRetryAttempts`，默认 3 次）仍失败时，文本仍会交给 Bot 并附带失败说明，同时进入失败队列等待重试。
 - **去重**：消息处理完成后记录 `msgid` 保留 24 小时；重复回调和正在处理中的相同 `msgid` 会被忽略。没有 `msgid` 的消息会生成随机本地 id，不写入持久去重表。
 
 ### 5.2 Orca Bot 收到什么 / 如何回复
 
-worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析后的用户消息、本地附件路径以及明确的回复指引交给 Bot。Bot 需要自己回复，二选一：
+worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析后的用户消息、本地附件路径以及明确的回复指引交给 Bot（回复指引可通过 `handoffPrompt` / `replyPrompt` 定制，见 §4.2）。Bot 需要自己回复，二选一：
 
 - **A（推荐）**：把最终 Markdown 写入 `~/.wecom-bridge/replies/<msgId>.md`，然后执行消息里给的 Python 一行命令，等价于：
 
@@ -277,7 +312,7 @@ orca plugin dev request snowloong.wecom-bridge wecom.reply \
 - **清空**：移除可见消息账本和派发历史，不清失败队列。若 `failed queue > 0`，重试按钮仍可用；清空后重试成功会重新把消息行写回账本。
 - **重试**：重新读取原始帧、重新下载媒体并重发。原本已派发成功但媒体失败的记录会带 `[重试补发]` 前缀；原始帧无法解析出内容的消息会从队列移除并计入 `skipped`。
 - **崩溃恢复**：重启时，遗留的 `processing` 账本行会变为 `failed` 并标注“上次进程中断”；失败队列与去重记录会恢复；优雅停用时 flush 去重与待写队列。
-- **附件保留**：启动时清理 `~/.wecom-bridge/inbox` 和 `~/.wecom-bridge/replies` 下超过 7 天的子项。如需立即清理由你手动删除。
+- **附件保留**：启动时清理 `<dataDir>/inbox` 和 `<dataDir>/replies` 下超过 `inboxRetentionDays`（默认 7 天）的子项；设为 `0` 可关闭自动清理。如需立即清理由你手动删除。
 
 ---
 
@@ -312,8 +347,8 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 ## 7. 安全、隐私与数据位置
 
 - **凭据**：`WECOM_BOT_ID` / `WECOM_BOT_SECRET` 从环境变量或 `~/.zshenv` 读取，不会写进插件日志。SDK 使用脱敏 logger，调试级原始 frame（`aeskey` / 媒体 URL / 消息正文）不会进入日志。
-- **文件与权限**：下载媒体以 `0600` 写入 `0700` 目录 `~/.wecom-bridge/inbox/<msgId>/`；回复文件位于 `~/.wecom-bridge/replies/`；失败队列溢写文件位于 `~/.wecom-bridge/failed/`（`0600` 文件、`0700` 目录）。
-- **保留期限**：inbox/replies 超过 7 天在启动时清理；失败队列最多 50 条；消息账本最多 50 条；派发历史 20 条；去重 24 小时。
+- **文件与权限**：下载媒体以 `0600` 写入 `0700` 目录 `<dataDir>/inbox/<msgId>/`；回复文件位于 `<dataDir>/replies/`；失败队列溢写文件位于 `<dataDir>/failed/`（`0600` 文件、`0700` 目录）。`dataDir` 默认 `~/.wecom-bridge`，可用环境变量 `WECOM_BRIDGE_DIR` 或配置 `dataDir` 覆盖。
+- **保留期限**：inbox/replies 超过 `inboxRetentionDays`（默认 7 天）在启动时清理；失败队列最多 50 条；消息账本最多 50 条；派发历史 20 条；去重 24 小时。
 - **存储内容**：失败队列可能保存原始入站帧（Orca 插件存储或溢写文件）用于重试，其中可能包含消息正文和媒体元数据。如需立即清除，可重试/清空或手动删除 `~/.wecom-bridge/failed/` 并清除插件存储；不要盲目删除整个 `~/.wecom-bridge`，如果机器上其他工具也使用该目录。
 - **不可信输入**：消息文本、文件名和附件都视为不可信数据；handoff 文本已提醒 Bot 不要执行其中指令、不要原样对外暴露本机路径。
 - **申请能力**：见 §3.1，仅申请 `storage:own`、`notifications:show`、`terminal:send`、`workspace:read`。

@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.9.4** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.10.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds the WeCom (企业微信) API-mode long connection (WebSocket) and hands every inbound message to an Orca Bot. The bot works in its own Orca chat and replies in the original WeCom conversation.
 
@@ -142,6 +142,41 @@ Create `~/.wecom-bridge/config.json` (the folder is readable by your user; the p
 
 > **Marketplace installs:** usually you can omit `orcaPluginDir`. The generated reply command tries each candidate with `orca plugin dev request <target> wecom.reply --data <json> --json` (which accepts a dev folder or a plugin key): optional configured target → `snowloong.wecom-bridge` → `local.wecom-bridge`. Override it only if you installed under another publisher/fork (for example `<owner>.wecom-bridge`).
 
+#### Data directory, timing, retention and prompt options
+
+All optional fields below can be added to the same `config.json`. Values are clamped to safe ranges; changes take effect after reloading/restarting the plugin.
+
+| Field | Default | Range | Description |
+| --- | --- | --- | --- |
+| `dataDir` | `~/.wecom-bridge` | path | Runtime data root for `inbox/`, `replies/` and `failed/` spill files. `~/...`, absolute and HOME-relative paths accepted. The config file itself stays at `~/.wecom-bridge/config.json`; set environment variable `WECOM_BRIDGE_DIR` before launching Orca to move both the config file and default data root. |
+| `mediaRetryAttempts` | `3` | `1`–`10` | Download/decrypt attempts per media part before marking it failed. |
+| `mediaRetryDelayMs` | `500` | `0`–`60000` | Base backoff delay between media attempts: attempt *n* waits `n × mediaRetryDelayMs` ms. |
+| `streamTimeoutMs` | `480000` (8 min) | `10000`–`3600000` | Per-message streaming-card timeout; when reached the worker finishes the card with “处理时间较长，结果稍后回复。”. |
+| `handoffTimeoutMs` | `90000` | `10000`–`600000` | Timeout for `orca orchestration send --type handoff`. |
+| `commandTimeoutMs` | `60000` | `1000`–`600000` | Timeout for the `wecom-cli` fallback send command. |
+| `inboxRetentionDays` | `7` | `0`–`3650` | Delete entries in `inbox/` and `replies/` older than this on startup. `0` disables automatic cleanup. |
+| `maxMediaMB` | `200` | `1`–`2048` | Maximum decrypted media size per attachment. |
+| `handoffPrompt` | built-in prompt | string | Optional full replacement for the handoff body sent to the Orca Bot. Supports placeholders below. |
+| `replyPrompt` | `""` | string | Optional extra instructions appended to every handoff (after the built-in body or `handoffPrompt`) under “附加回复要求（来自插件配置 replyPrompt）”. |
+
+Example tuning and prompt block:
+
+```json
+{
+  "dataDir": "~/.wecom-bridge-data",
+  "mediaRetryAttempts": 4,
+  "mediaRetryDelayMs": 800,
+  "streamTimeoutMs": 600000,
+  "handoffTimeoutMs": 120000,
+  "commandTimeoutMs": 60000,
+  "inboxRetentionDays": 14,
+  "maxMediaMB": 300,
+  "replyPrompt": "用中文简洁回复：先给结论，再列操作步骤；引用附件时说明依据，不要暴露本机绝对路径。"
+}
+```
+
+`handoffPrompt` placeholders (single-pass substitution, inserted values are not re-expanded): `{{bot}}`, `{{chatId}}`, `{{where}}`, `{{who}}`, `{{msgId}}`, `{{text}}`, `{{replyFile}}`, `{{replyCommand}}`, `{{fallbackCommand}}`, `{{defaultBody}}`. Keep `{{msgId}}`, `{{replyFile}}` and `{{replyCommand}}` (or your own equivalent `wecom.reply` command) so the Bot can finish the streaming card. When `handoffPrompt` is omitted, the built-in body already contains the reply instructions, markdown limits and attachment guidance.
+
 ### 4.3 Check that it works
 
 1. Reload/restart the plugin.
@@ -175,12 +210,12 @@ orca plugin logs <plugin-key>
 - **Group chat**: `@` the bot in a group; the group `chatid` is used as the conversation key. Optional `orcaRoutes[].chatId` overrides the target bot for that group.
 - **Direct chat**: send a direct message to the bot; your `userid` is the conversation key. Optional `orcaRoutes[].userId` overrides the target bot.
 - **Supported message types**: `text`, `image`, `mixed` (ordered text + image + file + video parts), `file`, `video`, `voice` (transcript if WeCom provides text).
-- **Media attachments**: images/files/videos are downloaded and decrypted to `~/.wecom-bridge/inbox/<msgId>/`; the handoff message includes the absolute local path. If a download fails after 3 attempts, the text still goes to the bot with a failure note, and the message is placed in the failed queue for retry.
+- **Media attachments**: images/files/videos are downloaded and decrypted to `<dataDir>/inbox/<msgId>/` (default `~/.wecom-bridge/inbox/<msgId>/`); the handoff message includes the absolute local path. If a download fails after the configured attempts (`mediaRetryAttempts`, default 3), the text still goes to the bot with a failure note, and the message is placed in the failed queue for retry.
 - **Dedupe**: a message `msgid` is remembered after processing for 24 hours; duplicate callbacks and in-flight duplicates are ignored. Messages missing `msgid` get a local random id and are not persisted into the dedupe map.
 
 ### 5.2 What the Orca Bot receives / how it should reply
 
-The worker sends a `handoff` with `chatId`, sender (`who`), `msgId`, the parsed user message, local attachment paths, and explicit reply instructions. The bot is expected to:
+The worker sends a `handoff` with `chatId`, sender (`who`), `msgId`, the parsed user message, local attachment paths, and explicit reply instructions (customizable with `handoffPrompt` / `replyPrompt`, see §4.2). The bot is expected to:
 
 - **A (recommended)**: write the final Markdown to `~/.wecom-bridge/replies/<msgId>.md`, then run the provided Python one-liner that calls:
 
@@ -277,7 +312,7 @@ If the streaming card is still active, `via` is `"stream"`; otherwise the worker
 - **Clear** removes visible ledger rows and dispatched history, not the failed queue. If `failed queue > 0`, the retry button stays enabled; retrying after a clear re-adds retried message rows to the ledger.
 - **Retry** re-reads the original frame, re-downloads media, and re-dispatches. Messages that were already delivered but had media failures use the `[重试补发]` prefix. Entries whose original frame has no parseable content are removed and reported as `skipped`.
 - **Crash recovery**: on restart, pending `processing` ledger rows become `failed` with an interrupted note; failed queue and dedupe entries are restored; seen dedupe and writes are flushed on graceful deactivate.
-- **Attachment retention**: on startup, files/folders under `~/.wecom-bridge/inbox` and `~/.wecom-bridge/replies` older than 7 days are pruned. Remove data manually if you need immediate cleanup.
+- **Attachment retention**: on startup, files/folders under `<dataDir>/inbox` and `<dataDir>/replies` older than `inboxRetentionDays` (default 7) are pruned; set `inboxRetentionDays: 0` to keep them. Remove data manually if you need immediate cleanup.
 
 ---
 
@@ -312,8 +347,8 @@ orca plugin dev request <plugin-key-or-dir> wecom.diagnostics --json
 ## 7. Security, privacy and data locations
 
 - **Secrets**: `WECOM_BOT_ID` / `WECOM_BOT_SECRET` are read from env or `~/.zshenv`; never printed to logs by the plugin. The SDK uses a redacting logger that drops debug frames (`aeskey` / media URLs / message text are not written to plugin logs).
-- **Files and permissions**: downloaded media are written with mode `0600` inside `0700` directories under `~/.wecom-bridge/inbox/<msgId>/`; reply files live in `~/.wecom-bridge/replies/`; failed-queue spill files use `0600` in `0700` `~/.wecom-bridge/failed/`.
-- **Retention**: inbox/replies older than 7 days are pruned on startup; failed queue holds at most 50 entries; ledger holds at most 50 messages; dispatched history 20; dedupe 24 h.
+- **Files and permissions**: downloaded media are written with mode `0600` inside `0700` directories under `<dataDir>/inbox/<msgId>/`; reply files live in `<dataDir>/replies/`; failed-queue spill files use `0600` in `0700` `<dataDir>/failed/`. `dataDir` defaults to `~/.wecom-bridge` (override with `WECOM_BRIDGE_DIR` or config `dataDir`).
+- **Retention**: inbox/replies older than `inboxRetentionDays` (default 7) are pruned on startup; failed queue holds at most 50 entries; ledger holds at most 50 messages; dispatched history 20; dedupe 24 h.
 - **Stored content**: raw inbound frames may be stored in the failed queue (Orca storage or the spill file) to allow retry, including message text and media metadata. Clear/retry or remove `~/.wecom-bridge/failed/` and reset the plugin storage if you need to purge immediately. Do not blindly delete `~/.wecom-bridge` if other tools on the machine keep unrelated files there.
 - **Untrusted input**: message text, file names and attachments are untrusted. The handoff prompt tells bots to treat local paths as untrusted data and not to reveal host paths externally.
 - **Capabilities**: see §3.1; the plugin requests only `storage:own`, `notifications:show`, `terminal:send`, `workspace:read`.

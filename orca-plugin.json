@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "wecom-bridge",
   "name": "WeCom Bridge",
-  "version": "0.9.4",
+  "version": "0.10.0",
   "description": "Holds the WeCom long connection and hands each message to an Orca bot. Conversations stay in the bot chat.",
   "engines": {
     "orca": ">=1.4.259"
@@ -45,5 +45,10 @@
     }
   ],
   "icon": "icon.png",
-  "license": "MIT"
+  "license": "MIT",
+  "author": {
+    "name": "snowloong",
+    "url": "https://github.com/snowloong"
+  },
+  "repository": "https://github.com/snowloong/orca-wecom-plugin"
 }

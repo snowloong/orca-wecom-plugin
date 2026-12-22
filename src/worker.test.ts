@@ -1,9 +1,12 @@
 import { assert, test } from 'orca/testing'
 import {
+  clampSetting,
   parseParts,
   parseShellExport,
   pickRouteBot,
+  renderTemplate,
   replyTargets,
+  resolveDataDir,
   resolveReplyTarget,
   sanitizeFileName,
   sniffExt,
@@ -89,4 +92,17 @@ test('resolves workspace fallback and reply target candidates', () => {
   assert.deepEqual(replyTargets(''), ['snowloong.wecom-bridge', 'local.wecom-bridge'])
   assert.deepEqual(replyTargets('/tmp/plugin'), ['/tmp/plugin', 'snowloong.wecom-bridge', 'local.wecom-bridge'])
   assert.deepEqual(replyTargets('local.wecom-bridge'), ['local.wecom-bridge', 'snowloong.wecom-bridge'])
+})
+
+test('resolves configurable data dirs, clamps timings and renders prompt templates', () => {
+  assert.equal(resolveDataDir('', '/home/u'), '/home/u/.wecom-bridge')
+  assert.equal(resolveDataDir('~', '/home/u'), '/home/u')
+  assert.equal(resolveDataDir('~/data/wecom', '/home/u'), '/home/u/data/wecom')
+  assert.equal(resolveDataDir('/tmp/wecom', '/home/u'), '/tmp/wecom')
+  assert.equal(resolveDataDir('data/wecom', '/home/u'), '/home/u/data/wecom')
+  assert.equal(clampSetting(undefined, 8, 1, 10), 8)
+  assert.equal(clampSetting(0, 8, 1, 10), 1)
+  assert.equal(clampSetting(99, 8, 1, 10), 10)
+  assert.equal(clampSetting(1234.6, 500, 0, 60000), 1235)
+  assert.equal(renderTemplate('Hi {{who}} -> {{reply}} {{unknown}} {{text}}', { who: 'Bob', reply: '{{text}}', text: 'hi {{who}}' }), 'Hi Bob -> {{text}} {{unknown}} hi {{who}}')
 })
