@@ -102,6 +102,7 @@ const BRIDGE_DIR = join(HOME, '.wecom-bridge')
 const INBOX_DIR = join(BRIDGE_DIR, 'inbox')
 const REPLIES_DIR = join(BRIDGE_DIR, 'replies')
 const DEFAULT_PLUGIN_DIR = join(HOME, 'Documents', 'orca-wecom')
+const DEFAULT_INSTALLED_PLUGIN_KEY = 'snowloong.wecom-bridge'
 const HANDLE_KEY = 'dispatcher.v1'
 const LOG_KEY = 'dispatched.v1'
 const FAILED_KEY = 'failed.v1'
@@ -113,7 +114,7 @@ const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_INBOUND_FILE_BYTES = 200 * 1024 * 1024
 const INBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000
-export const PLUGIN_VERSION = '0.9.2'
+export const PLUGIN_VERSION = '0.9.3'
 
 const CHILD_PATH = [
   `${HOME}/.nvm/versions/node/v22.21.1/bin`,
@@ -824,6 +825,16 @@ export function resolveReplyTarget(value: string, home = HOME): string {
   return raw
 }
 
+/** 未配置 orcaPluginDir 时：本机有开发副本用路径，否则用已发布插件的 key */
+export function chooseDefaultReplyTarget(defaultDirExists: boolean, home = HOME): string {
+  return defaultDirExists ? join(home, 'Documents', 'orca-wecom') : DEFAULT_INSTALLED_PLUGIN_KEY
+}
+
+/** config 里 orcaWorktree 的格式为 id:<workspace-id>::<workspace-path> */
+export function workspaceIdFromWorktree(worktree: string): string {
+  return String(worktree ?? '').trim().replace(/^id:/, '')
+}
+
 function hexOf(value: string): string {
   return Buffer.from(value, 'utf8').toString('hex')
 }
@@ -1233,6 +1244,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orcaRef = orca
   orca.log('worker starting')
 
+  let worktreeConfigured = false
+  let replyTargetConfigured = false
   try {
     const parsed: unknown = JSON.parse(await readFile(join(BRIDGE_DIR, 'config.json'), 'utf8'))
     const bot = readStringField(parsed, 'orcaBot')
@@ -1240,8 +1253,14 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const pluginDir = readStringField(parsed, 'orcaPluginDir')
     if (bot) cfg.bot = bot
     // config 里的格式是 id:<workspace-id>::<path>；host 的 workspaceId 正是 <workspace-id>::<path>
-    if (worktree) cfg.workspaceId = worktree.split('id:').join('')
-    if (pluginDir) cfg.pluginDir = resolveReplyTarget(pluginDir)
+    if (worktree) {
+      cfg.workspaceId = workspaceIdFromWorktree(worktree)
+      worktreeConfigured = !!cfg.workspaceId
+    }
+    if (pluginDir) {
+      cfg.pluginDir = resolveReplyTarget(pluginDir)
+      replyTargetConfigured = true
+    }
     const rawRoutes =
       typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as { orcaRoutes?: unknown }).orcaRoutes)
         ? (parsed as { orcaRoutes?: unknown[] }).orcaRoutes ?? []
@@ -1258,6 +1277,21 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   } catch (e) {
     status.configError = clampLog(e, 200)
     orca.log(`配置读取失败（使用默认配置）: ${status.configError}`)
+  }
+
+  if (!worktreeConfigured) {
+    const ctx = await orca.host.call('workspace.readContext').catch(() => null)
+    if (ctx?.workspaceId) {
+      cfg.workspaceId = ctx.workspaceId
+      orca.log(`未配置 orcaWorktree，使用当前聚焦工作区 ${cfg.workspaceId}`)
+    }
+  }
+  if (!replyTargetConfigured) {
+    const hasDevCopy = await stat(join(DEFAULT_PLUGIN_DIR, 'orca-plugin.json'))
+      .then(() => true)
+      .catch(() => false)
+    cfg.pluginDir = chooseDefaultReplyTarget(hasDevCopy)
+    orca.log(`未配置 orcaPluginDir，回复目标使用 ${cfg.pluginDir}`)
   }
 
   const savedLog = await orca.storage.get(LOG_KEY).catch(() => null)

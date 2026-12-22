@@ -1,5 +1,14 @@
 import { assert, test } from 'orca/testing'
-import { parseParts, parseShellExport, pickRouteBot, resolveReplyTarget, sanitizeFileName, sniffExt } from './worker'
+import {
+  chooseDefaultReplyTarget,
+  parseParts,
+  parseShellExport,
+  pickRouteBot,
+  resolveReplyTarget,
+  sanitizeFileName,
+  sniffExt,
+  workspaceIdFromWorktree,
+} from './worker'
 
 test('parses mixed text/image/file in wire order', () => {
   const parts = parseParts({
@@ -71,4 +80,12 @@ test('resolves reply target path or plugin key', () => {
   assert.equal(resolveReplyTarget('./plugin', '/home/u'), '/home/u/plugin')
   assert.equal(resolveReplyTarget('snowloong.wecom-bridge', '/home/u'), 'snowloong.wecom-bridge')
   assert.equal(resolveReplyTarget('  ', '/home/u'), '/home/u/Documents/orca-wecom')
+})
+
+test('resolves workspace fallback and default reply target', () => {
+  assert.equal(workspaceIdFromWorktree('id:ws-1::/Users/a/b'), 'ws-1::/Users/a/b')
+  assert.equal(workspaceIdFromWorktree('  id:ws-2  '), 'ws-2')
+  assert.equal(workspaceIdFromWorktree(''), '')
+  assert.equal(chooseDefaultReplyTarget(true, '/home/u'), '/home/u/Documents/orca-wecom')
+  assert.equal(chooseDefaultReplyTarget(false, '/home/u'), 'snowloong.wecom-bridge')
 })
