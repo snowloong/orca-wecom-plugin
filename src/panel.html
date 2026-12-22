@@ -15,8 +15,8 @@
     --border: var(--orca-border, color-mix(in srgb, var(--fg) 11%, var(--bg)));
     --border-strong: color-mix(in srgb, var(--fg) 19%, var(--bg));
     --input: var(--orca-input-border, color-mix(in srgb, var(--fg) 17%, var(--bg)));
-    --accent: var(--orca-accent, #1565d8);
-    --accent-fg: #fff;
+    --accent: #1565d8;
+    --accent-fg: #ffffff;
     --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--bg));
     --ok: #15803d;
     --ok-bg: color-mix(in srgb, var(--ok) 11%, transparent);
@@ -38,7 +38,9 @@
   h2 { font-size: 12.5px; font-weight: 650; margin: 0; }
   button { font: inherit; font-size: 11.5px; padding: 4px 10px; border-radius: 7px; border: 1px solid var(--input); background: var(--card); color: var(--fg); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
   button:hover { border-color: var(--accent); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  button.primary { background: var(--accent); background-image: none; border-color: var(--accent); color: var(--accent-fg); }
+  button.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #000); border-color: color-mix(in srgb, var(--accent) 88%, #000); }
+  button.primary:disabled { opacity: .5; }
   button.ghost { border-color: transparent; background: transparent; color: var(--fg2); padding: 4px 6px; }
   button.ghost:hover { background: var(--surface); color: var(--fg); }
   button.danger { color: var(--danger); border-color: transparent; background: transparent; }
@@ -175,6 +177,8 @@
   .mode-tab.active { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 13%, transparent); }
   .qr-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
   .qr-head .hint { flex: 1; min-width: 180px; margin-top: 0; }
+
+  .qr-generate { width: 100%; height: 34px; justify-content: center; border-radius: 8px; font-size: 12px; font-weight: 600; margin: 2px 0 8px; }
 </style>
 </head>
 <body>
@@ -242,10 +246,8 @@
       <div id="botAddOk" class="banner ok hidden"></div>
 
       <div id="modeQr">
-        <div class="qr-head">
-          <div class="hint" data-i18n="qrHint">Scan with WeCom to create an API-mode bot. The Secret is stored only on this machine in <code class="mono">~/.wecom-bridge/secrets.json</code> (0600) and is never displayed.</div>
-          <button id="btnQrStart" class="primary" type="button"><span data-i18n="qrGenerate">Generate QR code</span></button>
-        </div>
+        <button id="btnQrStart" class="primary qr-generate" type="button"><span data-i18n="qrGenerate">Generate QR code</span></button>
+        <div class="hint" data-i18n="qrHint">Scan with WeCom to create an API-mode bot. The Secret is stored only on this machine in <code class="mono">~/.wecom-bridge/secrets.json</code> (0600) and is never displayed.</div>
         <div id="qrCardErr" class="banner err hidden"></div>
         <div id="qrBox" class="qrbox hidden">
           <div class="qr-code" id="qrSvg"></div>
@@ -423,7 +425,7 @@
       connConnected: '已连接', connOffline: '离线', connConnecting: '连接中…', connDisabled: '已停用', envCredentials: '环境凭据', missingSecret: '缺少 Secret',
       botIdLabel: 'BotID', targetLabel: '派发目标', handledLabel: '已派发', btnConnect: '连接', btnEnableConnect: '启用并连接', btnReconnect: '重连', btnDisconnect: '断开', btnEdit: '编辑', btnDelete: '删除',
       confirmDelete: '删除连接「{name}」？', connectionDeleted: '连接已删除', connectionSaved: '连接已保存', botConnected: '新 Bot 已添加并连接', operationFailed: '操作失败：{error}', addBot: '添加 Bot', addBotTitle: '添加 Bot 连接', editBotTitle: '编辑连接：{name}', modeQr: '二维码扫码', modeManual: '手动填写参数', editingExisting: '正在编辑已有连接', addNewInstead: '改为添加新连接', qrStartFailed: '生成二维码失败：{error}',
-      qrTitle: '扫码新建 API 模式机器人', qrGenerate: '生成二维码', qrGenerating: '正在生成二维码…',
+      qrTitle: '扫码新建 API 模式机器人', qrGenerate: '生成二维码', qrGenerating: '正在生成二维码…', qrRegenerate: '重新生成二维码',
       qrHint: '用企业微信扫码创建机器人；Secret 仅保存到本机 <code class="mono">~/.wecom-bridge/secrets.json</code> (0600)，不会回显。',
       qrStatusInit: '等待扫码…', qrStatusPending: '已扫码，请在手机上确认…', qrStatusSuccess: '扫码成功，请填写连接信息', qrStatusExpired: '二维码已过期，请重新生成', qrStatusCancel: '已取消扫码', qrStatusFail: '扫码失败，请重新生成', qrStatusError: '查询失败',
       qrRemain: '剩余约 {n} 秒', qrNoSession: '二维码会话不存在或已过期', qrSuccessPill: '扫码成功', qrBotIdLabel: 'BotID', qrSave: '保存并连接', qrNeedName: '请填写连接名称',
@@ -474,7 +476,7 @@
       connConnected: 'Connected', connOffline: 'Offline', connConnecting: 'Connecting…', connDisabled: 'Disabled', envCredentials: 'Environment credentials', missingSecret: 'Missing Secret',
       botIdLabel: 'BotID', targetLabel: 'Dispatch target', handledLabel: 'Sent', btnConnect: 'Connect', btnEnableConnect: 'Enable & connect', btnReconnect: 'Reconnect', btnDisconnect: 'Disconnect', btnEdit: 'Edit', btnDelete: 'Delete',
       confirmDelete: 'Delete connection "{name}"?', connectionDeleted: 'Connection deleted', connectionSaved: 'Connection saved', botConnected: 'New bot added and connected', operationFailed: 'Operation failed: {error}', addBot: 'Add bot', addBotTitle: 'Add a bot connection', editBotTitle: 'Edit connection: {name}', modeQr: 'Scan QR code', modeManual: 'Enter parameters manually', editingExisting: 'Editing an existing connection', addNewInstead: 'Add a new one', qrStartFailed: 'Could not start QR flow: {error}',
-      qrTitle: 'Create API-mode bot via QR', qrGenerate: 'Generate QR code', qrGenerating: 'Generating QR code…',
+      qrTitle: 'Create API-mode bot via QR', qrGenerate: 'Generate QR code', qrGenerating: 'Generating QR code…', qrRegenerate: 'Regenerate QR code',
       qrHint: 'Scan with WeCom to create an API-mode bot. The Secret is stored only on this machine in <code class="mono">~/.wecom-bridge/secrets.json</code> (0600) and is never displayed.',
       qrStatusInit: 'Waiting for scan…', qrStatusPending: 'Scanned, confirm on your phone…', qrStatusSuccess: 'Scan succeeded; fill in connection details', qrStatusExpired: 'QR code expired; generate a new one', qrStatusCancel: 'Scan cancelled', qrStatusFail: 'Scan failed; generate a new code', qrStatusError: 'Status check failed',
       qrRemain: 'About {n}s remaining', qrNoSession: 'QR session missing or expired', qrSuccessPill: 'Scan succeeded', qrBotIdLabel: 'BotID', qrSave: 'Save and connect', qrNeedName: 'Connection name is required',
@@ -848,7 +850,7 @@
       actions += '<button data-act="delete" data-id="' + esc(c.id) + '" class="danger">' + esc(t('btnDelete')) + '</button>';
       return '<div class="conn" data-id="' + esc(c.id) + '">' +
         '<div class="top"><span class="name">' + esc(name) + '</span>' + pill +
-          (c.source === 'env' ? '<span class="pill">' + esc(t('envCredentials')) + '</span>' : '') +
+          (c.source === 'env' && name !== t('envCredentials') ? '<span class="pill">' + esc(t('envCredentials')) + '</span>' : '') +
           (c.hasSecret ? '' : '<span class="pill err">' + esc(t('missingSecret')) + '</span>') + '</div>' +
         '<div class="meta">' +
           '<span>' + esc(t('botIdLabel')) + ' <code class="mono">' + esc(botId) + '</code></span>' +
@@ -968,7 +970,7 @@
       state.qr = { qrId: res.qrId };
       $('qrSvg').innerHTML = res.svg || '';
       $('qrStatus').textContent = t('qrStatusInit');
-      setQrButton('qrGenerate', false);
+      setQrButton('qrRegenerate', false);
       state.qrTimer = setInterval(pollQr, 2000);
       pollQr();
     }).catch(function (e) {
