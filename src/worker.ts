@@ -173,7 +173,7 @@ const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
 const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
-export const PLUGIN_VERSION = '0.16.4'
+export const PLUGIN_VERSION = '0.16.5'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage

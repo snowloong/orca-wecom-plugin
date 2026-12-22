@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.16.4** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.16.5** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge 面板与 Bot 配置](images/screenshot-bots.png)
 
@@ -10,12 +10,13 @@
 
 ---
 
-## 最新更新（v0.16.4）
+## 最新更新（v0.16.5）
 
 - **单一面板集成**：消息 / Bot 连接 / 配置都在同一个侧边栏面板；配置页改为紧凑分组表单，支持折叠分组、实时摘要和未保存修改提示。
 - **默认中英文跟随 Orca**：面板读取 Orca 界面语言 `orca.locale`，控件、空态、相对时间、二维码状态和错误提示全部国际化；worker 的流式卡片、通知、状态栏、handoff 提示词、扫码错误和旧账本内容通过 `wecom.locale.set` 保持一致，支持 `language: auto | zh | en` 覆盖。
 - **多 Bot 添加流程**：统一的「添加 Bot 连接」卡片顶部可切换 **二维码扫码** / **手动填写参数**。保存后卡片仍保留，可以继续添加多个 Bot；每个 Bot 拥有独立长连接、Secret、状态、目标和计数，通过 `orcaConnections` + `secrets.json` 持久化。
 - **主按钮清晰可见**：主按钮使用固定的高对比度蓝色；**生成二维码** 是模式切换下方的全宽按钮，扫码会话期间变为 **重新生成二维码**，进度与错误直接显示在卡片内并支持取消。
+- **市场素材已更新**：重新制作封面和三张截图，展示当前消息账本、Bot 连接（扫码 + 手动模式）和配置页。
 
 ---
 

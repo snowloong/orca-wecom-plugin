@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "wecom-bridge",
   "name": "WeCom Bridge",
-  "version": "0.16.4",
+  "version": "0.16.5",
   "description": "Bridges the WeCom (企业微信) AI Bot long connection to Orca: manage multiple bots with QR setup or manual secrets, configure targets/retry/timeouts/prompts, and hand text, images, files and voice messages to a Bot, worker or default agent with streaming replies, a message ledger and failed retry.",
   "engines": {
     "orca": ">=1.4.259"
@@ -67,23 +67,23 @@
   "repository": "https://github.com/snowloong/orca-wecom-plugin",
   "cover": {
     "path": "images/cover.png",
-    "alt": "WeCom Bridge: WeCom long connection bridge for Orca Bots, workers and agents"
+    "alt": "WeCom Bridge: multi-bot WeCom long-connection bridge and integrated Orca panel"
   },
   "screenshots": [
     {
       "path": "images/screenshot-panel.png",
-      "alt": "WeCom Bridge sidebar panel showing connection status, message ledger and failed retry",
-      "caption": "Sidebar panel: connection health, message ledger and retry (sample data)"
+      "alt": "WeCom Bridge Messages tab with multi-bot health, message ledger and failed retry",
+      "caption": "Messages tab: multi-bot health, handoff ledger and failed retry (sample data)"
     },
     {
       "path": "images/screenshot-targets.png",
-      "alt": "WeCom Bridge handoff targets and configurable runtime options",
-      "caption": "Bot, worker and agent targets with configurable runtime"
+      "alt": "WeCom Bridge Bot connections: add multiple bots by QR code or manual parameters",
+      "caption": "Bot connections: QR and manual add modes for multiple bots (sample data)"
     },
     {
       "path": "images/screenshot-bots.png",
-      "alt": "WeCom Bridge integrated panel: message ledger, Bot connection management and QR setup",
-      "caption": "Integrated panel: message ledger, Bot connections with QR setup and configuration (sample data)"
+      "alt": "WeCom Bridge Configuration tab: grouped settings, live summaries and Orca-following language",
+      "caption": "Configuration: grouped settings, live summaries and Orca-following language (sample data)"
     }
   ]
 }

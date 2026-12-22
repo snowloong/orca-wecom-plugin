@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.16.4** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.16.5** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge panel and Bot configuration](images/screenshot-bots.png)
 
@@ -10,12 +10,13 @@ A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCo
 
 ---
 
-## Latest changes (v0.16.4)
+## Latest changes (v0.16.5)
 
 - **Single integrated panel**: Messages / Bot connections / Configuration live in one sidebar panel; the Configuration tab is a compact grouped form with collapsible sections, live value summaries and unsaved-change feedback.
 - **Bilingual by default**: the panel reads Orca's UI locale (`orca.locale`); every label, empty state, relative time, QR status and error is translated. Worker streaming cards, notifications, status bar, handoff prompts, QR errors and legacy persisted notes follow the same language via `wecom.locale.set`; `language: auto | zh | en` can override it.
 - **Multi-bot add flow**: one **Add a bot connection** card with a top mode switch — **Scan QR code** or **Enter parameters manually**. It stays available after saving so more bots can be added; each bot has independent connection, secret, status, target and counters persisted in `orcaConnections` + `secrets.json`.
 - **Clear primary actions**: primary buttons use a fixed high-contrast blue, and **Generate QR code** is a full-width action under the mode switch; during an active QR session it becomes **Regenerate QR code**, with inline progress/errors and Cancel.
+- **Refreshed marketplace artwork**: updated cover and all three screenshots now show the current Messages, Bot connections (QR + manual modes) and Configuration tabs.
 
 ---
 
