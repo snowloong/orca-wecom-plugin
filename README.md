@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.15.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.16.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCom (企业微信) API-mode long connections (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 
@@ -177,7 +177,7 @@ Handoff `--type handoff` is used for every target; the same reply instructions (
 
 #### Data directory, timing, retention and prompt options
 
-All optional fields below can be added to the same `config.json`. Values are clamped to safe ranges; changes take effect after reloading/restarting the plugin.
+All optional fields below can be added to the same `config.json`. Values are clamped to safe ranges; edits saved from the integrated panel apply immediately (connection and workspace changes fully apply on the next reconnect or restart).
 
 | Field | Default | Range | Description |
 | --- | --- | --- | --- |
@@ -189,6 +189,7 @@ All optional fields below can be added to the same `config.json`. Values are cla
 | `commandTimeoutMs` | `60000` | `1000`–`600000` | Timeout for the `wecom-cli` fallback send command. |
 | `inboxRetentionDays` | `7` | `0`–`3650` | Delete entries in `inbox/` and `replies/` older than this on startup. `0` disables automatic cleanup. |
 | `maxMediaMB` | `200` | `1`–`2048` | Maximum decrypted media size per attachment. |
+| `language` | `auto` | `auto` \| `zh` \| `en` | Interface and generated-message language. `auto` follows Orca's UI locale reported by the panel; `zh` / `en` force Chinese or English. The panel re-renders immediately after saving; worker streaming cards, notifications, status bar, QR errors, handoff prompts and ledger notes use the same language. |
 | `handoffPrompt` | built-in prompt | string | Optional full replacement for the handoff body sent to the Orca target. Supports placeholders below. |
 | `replyPrompt` | `""` | string | Optional extra instructions appended to every handoff (after the built-in body or `handoffPrompt`) under “附加回复要求（来自插件配置 replyPrompt）”. |
 
@@ -197,6 +198,7 @@ Example tuning and prompt block:
 ```json
 {
   "dataDir": "~/.wecom-bridge-data",
+  "language": "auto",
   "mediaRetryAttempts": 4,
   "mediaRetryDelayMs": 800,
   "streamTimeoutMs": 600000,
@@ -280,7 +282,8 @@ Header and live status:
 - **Connection badge**: `connected` green / `offline` red; with multiple bots it shows `connected/total`.
 - **Header actions**: Reconnect (plug icon), Retry failed messages (rotate icon, **only shown when the failed queue is non-empty**; never a bare warning badge), Refresh, and Clear log (clears ledger + dispatched history; keeps the failed retry queue). All actions show a short result hint and disable themselves while busy.
 - Live lines: `dispatcher → <target> · N sent to Orca · N Bot(s)`, `sender terminal · <handle>`, and `health · failed queue N · media failures N · dispatch failures N · queued N` (plus `retrying`, `config error`, last media error / last error).
-- Tab bar (inside the panel): **消息 / Bot 连接 / 配置**. The active tab is kept client-side; only this one panel exists in Orca.
+- Tab bar (inside the panel): **Messages / Bot connections / Configuration**. The active tab is kept client-side; only this one panel exists in Orca.
+- **Language**: the panel reads `orca.locale` and defaults to English for English Orca and Simplified Chinese for Chinese Orca; every control, label, empty state, dialog and relative time is translated. The Configuration tab also has a `language` selector (`Auto (follow Orca)` / `简体中文` / `English`) that overrides it; the panel reports `orca.locale` to the worker via `wecom.locale.set`, so stream cards, notifications, the status bar and ledger notes follow the same language.
 
 Messages tab:
 
@@ -311,7 +314,8 @@ All requests are declared in `src/protocol.ts` and callable via the panel or `or
 
 | Request | Output | Notes |
 | --- | --- | --- |
-| `wecom.status` | `WecomStatus` | Aggregate connection state, target, dispatcher, counters, `queued` / `active` / `retrying`, `connections` / `connectedConnections`, `configError`, etc. |
+| `wecom.status` | `WecomStatus` | Aggregate connection state, target, dispatcher, counters, `queued` / `active` / `retrying`, `connections` / `connectedConnections`, `language`, `configError`, etc. |
+| `wecom.locale.set` | `{ ok, language? }` | `data: { locale }`; called by the panel with Orca's `orca.locale` so worker-generated messages/status bar follow Orca language when `language: auto`. |
 | `wecom.messages` | `{ messages: WecomMessageEntry[] }` | Recent message ledger (up to 50). |
 | `wecom.dispatched` | `{ dispatched: WecomDispatched[] }` | Recent handoffs (up to 20). |
 | `wecom.failed` | `{ failed: WecomFailedEntry[] }` | Failed queue entries without raw frames. |
@@ -320,8 +324,8 @@ All requests are declared in `src/protocol.ts` and callable via the panel or `or
 | `wecom.reconnect` | `{ ok, error? }` | Reconnects WebSocket and refreshes dispatcher; mutex-guarded. |
 | `wecom.diagnostics` | redacted support snapshot | Version, status, connection views, config, queue sizes, stream count, routes count, recent decrypted-free summaries. |
 | `wecom.connections` | `{ ok, connections, config }` | Bot connection list + config snapshot. |
-| `wecom.config.get` | `{ ok, config, connections }` | Read config and connection list for the integrated panel. |
-| `wecom.config.save` | `{ ok, config?, error? }` | Validate/clamp and persist config fields; updates runtime settings for new messages. |
+| `wecom.config.get` | `{ ok, config, connections }` | Read config (including `language`) and connection list for the integrated panel. |
+| `wecom.config.save` | `{ ok, config?, error? }` | Validate/clamp and persist config fields (including `language`); updates runtime settings for new messages. |
 | `wecom.connection.save` | `{ ok, id?, connections?, error? }` | Create/update a bot connection (`qrId` or manual `botId` + `secret`). Secrets are never returned. |
 | `wecom.connection.delete` | `{ ok, connections?, error? }` | Stop and remove a connection; removes its stored secret. |
 | `wecom.connection.action` | `{ ok, connections?, error? }` | `data: { id, action: "connect" \| "disconnect" \| "reconnect" }`. |
@@ -404,14 +408,14 @@ Repository layout:
 
 - `orca-plugin.json` — manifest (`trusted-worker`, panel `wecom-bridge`, status bar `wecom`, `engines.orca >=1.4.259`).
 - `src/worker.ts` — multi-bot connection manager, message parsing/rendering, media download, queue, failed queue, dedupe, streaming, config/QR/connection handlers.
-- `src/panel.html` — the single Orca sidebar panel UI (消息 / Bot 连接 / 配置 tabs; HTML/CSS/JS, no external dependencies).
+- `src/panel.html` — the single Orca sidebar panel UI (Messages / Bot connections / Configuration tabs; bilingual zh/en dictionary driven by `orca.locale` plus `language` override; HTML/CSS/JS, no external dependencies).
 - `src/protocol.ts` — shared request/event typings.
 - `src/wecom-client.ts` — minimal built-in WeCom long-connection client (auth, heartbeat, reconnect, stream reply acks, media decrypt).
 - `src/wecom-qr.ts` — WeCom scan-to-create-bot protocol client/parsers; `src/qrcode.mjs` — vendored MIT QR generator (local SVG matrix).
 - `images/` — marketplace cover and screenshots (`cover.png`, `screenshot-panel.png`, `screenshot-targets.png`).
 - `src/worker.test.ts` / `src/wecom-client.test.ts` — tests run by `orca plugin test`.
 
-Persistent state in Orca plugin storage: `dispatcher.v1`, `dispatched.v1`, `failed.v1`, `messages.v1`, `seen.v1` (plus spill file metadata when the failed queue exceeds 200 KB).
+Persistent state in Orca plugin storage: `dispatcher.v1`, `dispatched.v1`, `failed.v1`, `messages.v1`, `seen.v1`, `locale.v1` (last reported Orca locale; plus spill file metadata when the failed queue exceeds 200 KB).
 
 Development commands:
 

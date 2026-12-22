@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.15.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.16.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有一个或多个企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
 
@@ -177,7 +177,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 
 #### 数据目录、重试/超时、保留期与提示词配置
 
-以下可选字段都写在同一个 `config.json` 中；数值会自动 clamp 到安全范围，修改后重载/重启插件生效。
+以下可选字段都写在同一个 `config.json` 中；数值会自动 clamp 到安全范围；在集成面板保存后立即对新消息生效（连接与工作区设置将在下次重连或重启后完全生效）。
 
 | 字段 | 默认值 | 范围 | 说明 |
 | --- | --- | --- | --- |
@@ -189,6 +189,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 | `commandTimeoutMs` | `60000` | `1000`–`600000` | 备用 `wecom-cli` 发送命令的超时时间。 |
 | `inboxRetentionDays` | `7` | `0`–`3650` | 启动时清理 `inbox/`、`replies/` 中超过该天数的条目；`0` 表示关闭自动清理。 |
 | `maxMediaMB` | `200` | `1`–`2048` | 单个媒体附件解密后的最大体积（MB）。 |
+| `language` | `auto` | `auto` \| `zh` \| `en` | 界面与生成消息的语言。`auto` 跟随面板读取到的 Orca 界面语言；`zh` / `en` 强制中文或英文。保存后界面立即切换；worker 的流式卡片、通知、状态栏、扫码错误、handoff 提示词和账本备注也使用同一语言。 |
 | `handoffPrompt` | 内置提示词 | 字符串 | 可选的完整 handoff 正文模板，替换发给 Orca 目标的默认提示词；支持下方占位符。 |
 | `replyPrompt` | `""` | 字符串 | 可选的附加回复要求，会追加到每次 handoff 末尾（默认正文或 `handoffPrompt` 之后），标题为“附加回复要求（来自插件配置 replyPrompt）”。 |
 
@@ -197,6 +198,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 ```json
 {
   "dataDir": "~/.wecom-bridge-data",
+  "language": "auto",
   "mediaRetryAttempts": 4,
   "mediaRetryDelayMs": 800,
   "streamTimeoutMs": 600000,
@@ -281,6 +283,7 @@ worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析�
 - **顶部按钮**：重连（插头图标）、重试失败消息（旋转箭头图标，**只有失败队列非空时才显示**，不再只显示一个警告感叹号）、刷新、清空消息日志（清空账本和派发历史，保留失败重试队列）。操作过程中按钮禁用，完成后显示结果提示。
 - 状态行：`dispatcher → <目标> · N 条已交给 Orca · N 个 Bot`、`sender terminal · <handle>`、`health · failed queue N · media failures N · dispatch failures N · queued N`（重试时追加 `retrying`，并显示 `config error`、最近媒体错误/最近错误）。
 - 面板内页签：**消息 / Bot 连接 / 配置**。只占一个 Orca 面板，切页签不切换 Orca 侧边栏。
+- **语言**：面板读取 `orca.locale`，英文 Orca 默认显示英文，中文 Orca 默认显示简体中文；所有控件、标签、空态、确认框和相对时间都有中英文。配置页签还提供 `language` 选择（自动跟随 Orca / 简体中文 / English）用于强制覆盖；面板会通过 `wecom.locale.set` 把 Orca 语言告知 worker，使流式卡片、通知、状态栏和账本备注保持一致。
 
 消息页签：
 
@@ -311,7 +314,8 @@ Bot 连接页签：
 
 | 请求 | 返回 | 说明 |
 | --- | --- | --- |
-| `wecom.status` | `WecomStatus` | 聚合连接状态、目标、派发终端、计数、`queued` / `active` / `retrying`、`connections` / `connectedConnections`、`configError` 等。 |
+| `wecom.status` | `WecomStatus` | 聚合连接状态、目标、派发终端、计数、`queued` / `active` / `retrying`、`connections` / `connectedConnections`、`language`、`configError` 等。 |
+| `wecom.locale.set` | `{ ok, language? }` | `data: { locale }`；面板把 Orca 的 `orca.locale` 同步给 worker，使 `language: auto` 时的流式卡片/状态栏跟随 Orca 语言。 |
 | `wecom.messages` | `{ messages: WecomMessageEntry[] }` | 最近消息账本（最多 50 条）。 |
 | `wecom.dispatched` | `{ dispatched: WecomDispatched[] }` | 最近派发记录（最多 20 条）。 |
 | `wecom.failed` | `{ failed: WecomFailedEntry[] }` | 失败队列条目（不含原始 frame）。 |
@@ -320,8 +324,8 @@ Bot 连接页签：
 | `wecom.reconnect` | `{ ok, error? }` | 重连 WebSocket 并刷新派发终端；互斥执行。 |
 | `wecom.diagnostics` | 脱敏支持快照 | 版本、状态、连接视图、配置、队列/流数量、路由数、最近消息/派发摘要（不含原始 frame）。 |
 | `wecom.connections` | `{ ok, connections, config }` | Bot 连接列表 + 配置快照。 |
-| `wecom.config.get` | `{ ok, config, connections }` | 供集成面板读取配置和连接列表。 |
-| `wecom.config.save` | `{ ok, config?, error? }` | 校验/clamp 并持久化配置字段，对新消息应用运行时设置。 |
+| `wecom.config.get` | `{ ok, config, connections }` | 供集成面板读取配置（含 `language`）和连接列表。 |
+| `wecom.config.save` | `{ ok, config?, error? }` | 校验/clamp 并持久化配置字段（含 `language`），对新消息应用运行时设置。 |
 | `wecom.connection.save` | `{ ok, id?, connections?, error? }` | 新增/更新 Bot 连接（`qrId` 或手动 `botId` + `secret`）；不回传 Secret。 |
 | `wecom.connection.delete` | `{ ok, connections?, error? }` | 停止并删除连接，同时清除对应密钥。 |
 | `wecom.connection.action` | `{ ok, connections?, error? }` | `data: { id, action: "connect" \| "disconnect" \| "reconnect" }`。 |
@@ -404,14 +408,14 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 
 - `orca-plugin.json` — 插件清单（`trusted-worker`，面板 `wecom-bridge`，状态栏 `wecom`，`engines.orca >=1.4.259`）。
 - `src/worker.ts` — 多 Bot 连接管理、消息解析/渲染、媒体下载、队列、失败队列、去重、流式回复、配置/二维码/连接 handlers。
-- `src/panel.html` — 唯一的 Orca 侧边栏面板 UI（消息 / Bot 连接 / 配置 页签；HTML/CSS/JS，无外部依赖）。
+- `src/panel.html` — 唯一的 Orca 侧边栏面板 UI（消息 / Bot 连接 / 配置 页签；内置中英文字典，默认读取 `orca.locale`，支持 `language` 覆盖；HTML/CSS/JS，无外部依赖）。
 - `src/protocol.ts` — 面板/worker 共享请求与事件类型。
 - `src/wecom-client.ts` — 精简内置企业微信长连接客户端（认证、心跳、重连、流式回复回执、媒体解密）。
 - `src/wecom-qr.ts` — 企业微信扫码创建机器人协议客户端与解析；`src/qrcode.mjs` — 本地 SVG 二维码矩阵生成（MIT，源自 qrcode-generator）。
 - `images/` — 插件市场封面与截图（`cover.png`、`screenshot-panel.png`、`screenshot-targets.png`）。
 - `src/worker.test.ts` / `src/wecom-client.test.ts` — `orca plugin test` 测试。
 
-持久化状态（Orca 插件存储）：`dispatcher.v1`、`dispatched.v1`、`failed.v1`、`messages.v1`、`seen.v1`（失败队列超过 200 KB 时另存溢写文件元数据）。
+持久化状态（Orca 插件存储）：`dispatcher.v1`、`dispatched.v1`、`failed.v1`、`messages.v1`、`seen.v1`、`locale.v1`（最近一次上报的 Orca 语言；失败队列超过 200 KB 时另存溢写文件元数据）。
 
 开发与校验命令：
 

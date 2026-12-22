@@ -33,6 +33,8 @@ export type WecomStatus = {
   /** Bot 连接总数 / 已连接数（0.15.0 起） */
   connections?: number
   connectedConnections?: number
+  /** 当前生效的语言（0.16.0 起）：由配置 language 或 Orca locale 决定 */
+  language?: 'zh' | 'en'
 }
 
 export type WecomMessageEntry = {
@@ -105,6 +107,8 @@ export type WecomConfigView = {
   maxMediaMB: number
   handoffPrompt: string
   replyPrompt: string
+  /** 界面/消息语言：auto 跟随 Orca，或强制 zh / en（0.16.0 起） */
+  language: 'auto' | 'zh' | 'en'
   orcaRoutes: { target: string; chatId?: string; userId?: string }[]
   configPath: string
   secretsPath: string
@@ -152,6 +156,11 @@ declare module 'orca' {
     /** Bot connections + config (for the setup page) */
     'wecom.connections': {
       output: { ok: boolean; connections: WecomConnectionView[]; config: WecomConfigView }
+    }
+    /** Report Orca UI locale from the panel so worker cards/status bar follow it */
+    'wecom.locale.set': {
+      input?: { locale?: string } | undefined
+      output: { ok: boolean; language?: 'zh' | 'en' }
     }
     /** Read config (for the configuration page) */
     'wecom.config.get': {

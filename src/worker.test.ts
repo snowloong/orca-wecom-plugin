@@ -2,6 +2,7 @@ import { assert, test } from 'orca/testing'
 import {
   clampSetting,
   isDefaultAgentSpec,
+  normalizeLanguageSetting,
   normalizeTargetAddress,
   parseParts,
   parseShellExport,
@@ -9,6 +10,7 @@ import {
   pickRouteTarget,
   renderTemplate,
   replyTargets,
+  resolveLanguage,
   resolveDataDir,
   resolveReplyTarget,
   sanitizeFileName,
@@ -147,4 +149,21 @@ test('resolves bot, worker and default-agent dispatch targets', () => {
     ]),
     'orca_session_id:chat-1'
   )
+})
+
+
+test('normalizes language settings and resolves Orca locale', () => {
+  assert.equal(normalizeLanguageSetting(undefined), 'auto')
+  assert.equal(normalizeLanguageSetting('zh-CN'), 'zh')
+  assert.equal(normalizeLanguageSetting('en_US'), 'en')
+  assert.equal(normalizeLanguageSetting('zh'), 'zh')
+  assert.equal(normalizeLanguageSetting('en'), 'en')
+  assert.equal(normalizeLanguageSetting('fr-FR'), 'auto')
+  assert.equal(resolveLanguage('zh-CN'), 'zh')
+  assert.equal(resolveLanguage('zh_CN'), 'zh')
+  assert.equal(resolveLanguage('en-US'), 'en')
+  assert.equal(resolveLanguage(''), 'en')
+  const voice = parseParts({ msgtype: 'voice', voice: { content: 'hello' } }, 'en')
+  assert.equal(voice[0].kind, 'text')
+  assert.match(voice[0].kind === 'text' ? voice[0].text : '', /Voice transcript/)
 })

@@ -28,3 +28,13 @@ test('parses QR poll states and rejects incomplete success info', () => {
   assert.equal(parseQrQueryResponse({ data: { status: 'fail' } }).kind, 'fail')
   assert.equal(parseQrQueryResponse({}).kind, 'error')
 })
+
+
+test('localizes QR flow errors when English is requested', () => {
+  const generate = parseQrGenerateResponse({ data: {} }, 'en')
+  assert.equal(generate.ok, false)
+  assert.match(!generate.ok ? generate.error : '', /invalid QR data/i)
+  const status = parseQrQueryResponse({ data: { status: 'expired' } }, 'en')
+  assert.equal(status.kind, 'expired')
+  assert.match(status.error || '', /expired/i)
+})
