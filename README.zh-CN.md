@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.11.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.12.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
 
@@ -34,7 +34,7 @@ Orca 目标（Bot / worker / agent）处理消息
 核心特性：
 
 - **独占长连接**：同一 Bot ID 的长连接由本 worker 持有，不要同时跑两个连接（新连接会把旧连接踢下线）。
-- **目标不限于 Bot**：`orcaTarget` 支持 Bot（`bot:<名字>`）、worker（`dispatch:<id>` / `worker:<id>`）、Run 协调者（`run:<id>`）、聊天 agent（`orca_session_id:<id>` / `session:<id>`）、终端 agent（`term_<handle>` / `terminal:<handle>`），以及 `default-agent`（派发时自动解析当前工作区里最活跃的在线 agent）。旧的 `orcaBot` 与 `orcaRoutes[].bot` 继续兼容。
+- **目标不限于 Bot**：`orcaTarget` 支持 Bot（`bot:<名字>`）、worker（`dispatch:<id>` / `worker:<id>`）、Run 协调者（`run:<id>`）、聊天 agent（`orca_session_id:<id>` / `session:<id>`）、终端 agent（`term_<handle>` / `terminal:<handle>`），以及 `default-agent`（派发时自动解析当前工作区里最活跃的在线 agent）。
 - **消息解析**：文本、图片、图文混排（按 wire order 保留文本/图片/文件/视频）、文件、视频、语音（使用企业微信提供的语音转文字内容）。
 - **媒体处理**：通过 SDK 使用 `url + aeskey` 下载并解密（3 次退避重试，不再有歧义的本地缓存兜底），单文件上限 200 MB，文件名清理、按文件签名嗅探扩展名，文件权限 `0600`、目录权限 `0700`。
 - **持久化与去重**：处理完成后记录 `msgid` 去重（24 小时）；失败消息队列（最多 50 条原始帧，超过 200 KB 溢写到 `~/.wecom-bridge/failed/`）重启后恢复；消息账本持久化在 Orca 插件存储；上次进程中断遗留的 `processing` 消息会在启动时标记为失败/中断。
@@ -49,7 +49,7 @@ Orca 目标（Bot / worker / agent）处理消息
 
 - **Orca** `>= 1.4.259`，且插件功能已开启（Settings → Plugins → Turn on plugins）。
 - **企业微信 API 模式智能机器人**：在企业微信管理后台创建 API 模式（长连接）机器人，获取 `Bot ID` 和 `Secret`。
-- **一个可用的 Orca 目标**：可通过 `orca orchestration send` 送达，例如 Bot（`bot:<名字>`）、worker（`dispatch:<id>`）、Run（`run:<id>`）、聊天/终端 agent，或派发工作区里打开的默认 agent。用 `orcaTarget` / `orcaRoutes[].target` 配置（旧 `orcaBot` 等价于 `bot:<名字>`）。
+- **一个可用的 Orca 目标**：可通过 `orca orchestration send` 送达，例如 Bot（`bot:<名字>`）、worker（`dispatch:<id>`）、Run（`run:<id>`）、聊天/终端 agent，或派发工作区里打开的默认 agent。用 `orcaTarget` / `orcaRoutes[].target` 配置。
 - **Orca CLI**（`orca` 可执行文件）；如果使用备用回复路径，还需要安装并授权 **`wecom-cli`**；推荐回复路径需要 **`python3`**。
 - **配置文件** `~/.wecom-bridge/config.json`（见下文）。文件缺失或不可读时，面板会显示 `config error`。
 
@@ -136,11 +136,10 @@ export WECOM_BOT_SECRET="your-bot-secret"
 
 | 字段 | 是否必填 | 说明 |
 | --- | --- | --- |
-| `orcaTarget` | 否（若未覆盖所有消息，则需要 `orcaTarget` 或 `orcaBot`） | 默认派发目标。支持 `bot:<名字>`、裸名字（等价 `bot:<名字>`）、`dispatch:<id>`、`worker:<id>`（等价 `dispatch:<id>`）、`run:<id>`、`orca_session_id:<id>`、`session:<id>`、`term_<handle>`、`terminal:<handle>`，或 `default-agent` / `default` / `agent` / `auto`。`default-agent` 会在派发时通过 `orca agent list` 解析派发工作区里最活跃的在线聊天/终端 agent（无需额外权限，但工作区里必须有打开的 agent）。 |
-| `orcaBot` | 兼容旧版 | 旧的默认 Bot 名，等价于 `orcaTarget: "bot:<名字>"`；仅在未配置 `orcaTarget` 时生效。 |
+| `orcaTarget` | 否（若未覆盖所有消息，则需要 `orcaTarget`） | 默认派发目标。支持 `bot:<名字>`、裸名字（等价 `bot:<名字>`）、`dispatch:<id>`、`worker:<id>`（等价 `dispatch:<id>`）、`run:<id>`、`orca_session_id:<id>`、`session:<id>`、`term_<handle>`、`terminal:<handle>`，或 `default-agent` / `default` / `agent` / `auto`。`default-agent` 会在派发时通过 `orca agent list` 解析派发工作区里最活跃的在线聊天/终端 agent（无需额外权限，但工作区里必须有打开的 agent）。 |
 | `orcaWorktree` | 否 | 工作区标识，格式 `id:<workspace-id>::<workspace-path>`。worker 会去掉开头的 `id:`，在该 Orca 工作区创建/复用派发终端。省略或为空时自动回退到当前聚焦的 Orca 工作区（`workspace.readContext`）；无界面主机或想指定其他工作区时请显式填写。填错会显示 `派发终端不可用`。 |
 | `orcaPluginDir` | 否 | 可选的 `wecom.reply` 目标覆盖。可填**插件 key**（市场安装 `snowloong.wecom-bridge`，开发加载 `local.wecom-bridge`）、绝对路径、`~/...` 或相对 HOME 的路径。省略时回复命令会依次尝试官方 key `snowloong.wecom-bridge` 和 `local.wecom-bridge`；只有 fork/其他发布者或自定义插件 key 才需设置。 |
-| `orcaRoutes` | 否 | 按会话覆盖目标。每项需要 `target`（或兼容的 `bot`，等价 `target: "bot:<bot>"`），以及 `chatId`（群聊）或 `userId`（单聊）；先匹配 `chatId`，再匹配 `userId`，否则回退 `orcaTarget`（再回退旧 `orcaBot`）。 |
+| `orcaRoutes` | 否 | 按会话覆盖目标。每项需要 `target`，以及 `chatId`（群聊）或 `userId`（单聊）；先匹配 `chatId`，再匹配 `userId`，否则回退 `orcaTarget`。 |
 
 > **插件市场安装特别说明**：通常可以省略 `orcaPluginDir`。生成的回复命令会用 `orca plugin dev request <目标> wecom.reply --data <json> --json`（同时接受开发目录和插件 key）依次尝试：显式配置目标 → `snowloong.wecom-bridge` → `local.wecom-bridge`。只有安装到其他发布者/fork（例如 `<owner>.wecom-bridge`）时才需手动覆盖。
 
@@ -173,7 +172,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 | `term_<handle>` / `terminal:<handle>` | 终端 agent / 终端 handle。 |
 | `default-agent` / `default` / `agent` / `auto` | 派发时解析为派发工作区里最活跃的在线 agent（通过 `orca agent list`，优先 working，其次 waiting/blocked，再次最近更新；终端 agent 通过 `orca terminal list` 映射到终端 handle）。如果该工作区没有打开的 agent，派发会失败并给出明确说明；请打开默认 agent 或固定配置一个明确目标。 |
 
-所有目标都使用 `--type handoff`；同一套回复指引（含 `wecom.reply`）对 Bot、worker、agent 都适用。路由 `target` 优先于 `orcaBot`。
+所有目标都使用 `--type handoff`；同一套回复指引（含 `wecom.reply`）对 Bot、worker、agent 都适用。路由 `target` 优先于 `orcaTarget`。
 
 #### 数据目录、重试/超时、保留期与提示词配置
 
@@ -208,7 +207,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 }
 ```
 
-`handoffPrompt` 可用占位符（单次替换，插入内容不会被再次展开）：`{{bot}}`（目标标签）、`{{target}}`（解析后的地址）、`{{targetLabel}}`、`{{chatId}}`、`{{where}}`、`{{who}}`、`{{msgId}}`、`{{text}}`、`{{replyFile}}`、`{{replyCommand}}`、`{{fallbackCommand}}`、`{{defaultBody}}`。请保留 `{{msgId}}`、`{{replyFile}}`、`{{replyCommand}}`（或等价的自定义 `wecom.reply` 命令），目标 agent/Bot 才能结束流式卡片。省略 `handoffPrompt` 时使用内置正文（已包含回复方式、Markdown 限制和附件约定）。
+`handoffPrompt` 可用占位符（单次替换，插入内容不会被再次展开）：`{{target}}`（解析后的地址）、`{{targetLabel}}`（显示标签）、`{{chatId}}`、`{{where}}`、`{{who}}`、`{{msgId}}`、`{{text}}`、`{{replyFile}}`、`{{replyCommand}}`、`{{fallbackCommand}}`、`{{defaultBody}}`。请保留 `{{msgId}}`、`{{replyFile}}`、`{{replyCommand}}`（或等价的自定义 `wecom.reply` 命令），目标 agent/Bot 才能结束流式卡片。省略 `handoffPrompt` 时使用内置正文（已包含回复方式、Markdown 限制和附件约定）。
 
 ### 4.3 验证是否工作
 
@@ -219,7 +218,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
    orca plugin open <plugin-key> --panel wecom-bridge --json
    ```
 
-3. 面板应该显示 `connected`、`dispatcher → <bot>` 和 `sender terminal · <handle>`。
+3. 面板应该显示 `connected`、`dispatcher → <targetLabel>` 和 `sender terminal · <handle>`。
 4. 用另一个企业微信账号在群里 @ 机器人（或单聊发消息）。预期现象：
    - 企业微信里出现“正在阅读消息…”流式卡片；
    - 面板消息账本出现一条 `processing`，随后变为 `delivered`，失败则显示 `failed` 及原因；
@@ -357,7 +356,7 @@ orca plugin dev request snowloong.wecom-bridge wecom.reply \
 | `lastError`: `missing Bot ID / Secret` | `~/.zshenv` 和环境变量里都没有 `WECOM_BOT_ID` / `WECOM_BOT_SECRET`。 | 写入 `~/.zshenv` 或在启动 Orca 前导出；随后重载/重启。 |
 | `派发终端不可用` | `orcaWorktree` 填错/不匹配、没有聚焦工作区可回退，或 `terminal.create`/`terminal.list` 失败。 | 检查 `orcaWorktree` 格式、打开一个工作区或显式填写，以及已审批 `terminal:send`、`workspace:read` 能力。 |
 | `Authentication failed` / `disconnected` / offline | Bot Secret 错误或过期、网络不可达，或同一 Bot ID 在别处连接被踢下线。 | 校验凭据；关闭重复连接；在面板点重连或调用 `wecom.reconnect`。 |
-| 消息显示 `failed` 且备注 `handoff 被拒绝` | 目标不存在、`default-agent` 在派发工作区找不到可用 agent，或 `orca orchestration` 拒绝派发终端。 | 检查面板备注、`orcaTarget`/`orcaRoutes[].target`（或旧 `orcaBot`）、使用 `default-agent` 时先打开 agent，以及派发终端状态；修正后点重试。 |
+| 消息显示 `failed` 且备注 `handoff 被拒绝` | 目标不存在、`default-agent` 在派发工作区找不到可用 agent，或 `orca orchestration` 拒绝派发终端。 | 检查面板备注、`orcaTarget`/`orcaRoutes[].target`、使用 `default-agent` 时先打开 agent，以及派发终端状态；修正后点重试。 |
 | 媒体失败备注 / 失败队列增长 | 下载/解密失败、网络问题、url 缺失或文件超过 200 MB。 | 网络恢复后在面板重试；url 过期请发送人重发；查看 `last media error`。 |
 | 派发成功但没收到回复 | Bot 没回复，或其回复命令失败（fork 插件 key 不同、`orcaPluginDir` 配置错误、缺 `python3`/`orca`，或备用 `wecom-cli` 缺失）。 | 查看 Bot 会话；用 `orca plugin list --json` 确认插件 key，若不是 `snowloong.wecom-bridge`/`local.wecom-bridge` 则覆盖 `orcaPluginDir`；看 `orca plugin logs`；确认 `wecom-cli` 已授权。 |
 | 出现 `当前工作区没有可用 agent` | `orcaTarget` 是 `default-agent`，但派发工作区没有打开的 agent。 | 在该工作区打开聊天/终端 agent，或配置明确的 `orcaTarget`（如 `orca_session_id:<id>`、`term_<handle>`、`dispatch:<id>`、`bot:<名字>`）。 |

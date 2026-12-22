@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "wecom-bridge",
   "name": "WeCom Bridge",
-  "version": "0.11.0",
-  "description": "Holds the WeCom long connection and hands each message to an Orca bot. Conversations stay in the bot chat.",
+  "version": "0.12.0",
+  "description": "Holds the WeCom long connection and hands each message to an Orca target (Bot, worker or agent). Conversations stay in Orca.",
   "engines": {
     "orca": ">=1.4.259"
   },

@@ -1,9 +1,9 @@
-// WeCom Bridge — 只做两件事：持有企业微信长连接，把消息派给 Orca 里的 bot。
+// WeCom Bridge — 持有企业微信长连接，把消息派给 Orca 目标（Bot / worker / agent）。
 //
 // 架构：
 //   企微 @机器人 → 本 worker（wss 长连接，唯一持有者）
-//                 → orca orchestration send --from <派发终端> --to bot:<name> --type handoff
-//                 → bot 在自己的 Chat 里处理（OMP），自己用 wecom-cli 回企业微信
+//                 → orca orchestration send --from <派发终端> --to <orcaTarget> --type handoff
+//                 → 目标在自己的 Chat / 终端里处理，自己用 wecom-cli / wecom.reply 回企业微信
 //   本 worker 不碰回复内容，不做自己的会话，不做消息面板（那些 Orca 原生就有）。
 import type { OrcaWorkerApi } from 'orca/worker'
 import { spawn } from 'node:child_process'
@@ -37,11 +37,9 @@ type WecomFrame = {
   }
 }
 
-export type BotRoute = {
-  /** Legacy bot name; equivalent to target: bot:<bot> */
-  bot?: string
-  /** Any Orca mail target: bot:<name> | dispatch:<id> | workspace worker:<id> | run:<id> | term_<handle> | orca_session_id:<id> | default-agent */
-  target?: string
+export type TargetRoute = {
+  /** Any Orca mail target: bot:<name> | dispatch:<id> | worker:<id> | run:<id> | term_<handle> | orca_session_id:<id> | default-agent */
+  target: string
   chatId?: string
   userId?: string
 }
@@ -67,8 +65,8 @@ type FailedMessage = {
   userId: string
   where: string
   who: string
-  bot: string
-  target?: string
+  target: string
+  targetLabel: string
   rawFrame: unknown
   error: string
   mediaErrors: string[]
@@ -89,7 +87,8 @@ type MessageEntry = {
   parts: string
   state: MessageState
   note: string
-  bot: string
+  /** 派发目标显示名 */
+  target: string
   mediaErrors: string[]
 }
 
@@ -130,7 +129,7 @@ const MESSAGES_KEY = 'messages.v1'
 const MAX_MESSAGES = 50
 const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
-export const PLUGIN_VERSION = '0.11.0'
+export const PLUGIN_VERSION = '0.12.0'
 
 type RuntimeSettings = {
   dataDir: string
@@ -192,35 +191,21 @@ const CHILD_PATH = [
 ].join(':')
 
 const cfg = {
-  bot: '',
   target: '',
   workspaceId: '',
   pluginDir: '',
-  routes: [] as BotRoute[],
+  routes: [] as TargetRoute[],
 }
 
-function routeTargetOf(route: BotRoute): string {
-  const target = String(route?.target ?? '').trim()
-  if (target) return target
-  const bot = String(route?.bot ?? '').trim()
-  return bot ? `bot:${bot}` : ''
-}
-
-/** 路由优先级：chatId 命中 → userId 命中 → 默认目标（保持 v0.7 路由语义） */
-export function pickRouteTarget(routes: BotRoute[], defaultTarget: string, chatId: string, userId: string): string {
+/** 路由优先级：chatId 命中 → userId 命中 → 默认目标 */
+export function pickRouteTarget(routes: TargetRoute[], defaultTarget: string, chatId: string, userId: string): string {
   for (const route of routes) {
-    const target = routeTargetOf(route)
+    const target = String(route?.target ?? '').trim()
     if (!target) continue
     if (route.chatId && route.chatId === chatId) return target
     if (route.userId && route.userId === userId) return target
   }
   return defaultTarget
-}
-
-/** Legacy helper: returns a bot label for tests/old callers */
-export function pickRouteBot(routes: BotRoute[], defaultBot: string, chatId: string, userId: string): string {
-  const spec = pickRouteTarget(routes, defaultBot ? `bot:${defaultBot}` : '', chatId, userId)
-  return spec.startsWith('bot:') ? spec.slice(4) : spec
 }
 
 export function isDefaultAgentSpec(spec: string): boolean {
@@ -274,9 +259,7 @@ export function pickDefaultAgentAddress(agents: AgentCandidate[]): string {
 }
 
 function defaultTargetSpec(): string {
-  const target = cfg.target.trim()
-  if (target) return target
-  return cfg.bot.trim() ? `bot:${cfg.bot.trim()}` : ''
+  return cfg.target.trim()
 }
 
 function resolveTargetSpec(_isGroup: boolean, chatId: string, userId: string): string {
@@ -361,7 +344,7 @@ async function resolveDefaultAgentAddress(): Promise<string> {
 
 async function resolveSendTarget(spec: string): Promise<{ address: string; label: string }> {
   const raw = String(spec ?? '').trim()
-  if (!raw) throw new Error('未配置 Orca 目标（orcaTarget / orcaBot / orcaRoutes）')
+  if (!raw) throw new Error('未配置 Orca 目标（orcaTarget / orcaRoutes[].target）')
   if (isDefaultAgentSpec(raw)) {
     const address = await resolveDefaultAgentAddress()
     return { address, label: address.startsWith('bot:') ? address.slice(4) : address }
@@ -509,8 +492,8 @@ function statusSnapshot() {
   const target = defaultTargetSpec()
   return {
     ...status,
-    bot: target ? targetLabel(target) : cfg.bot,
     target,
+    targetLabel: target ? targetLabel(target) : '未配置',
     dispatcher: dispatcherHandle,
     workspaceId: cfg.workspaceId,
     queued: inboundQueue.length,
@@ -684,7 +667,7 @@ async function finishStream(msgId: string, chatId: string, content: string): Pro
   }
 }
 
-/** 指定 msgId 时只结束该消息；未指定（兼容旧 bot）按 FIFO 取该会话最早的未结束流 */
+/** 指定 msgId 时只结束该消息；未指定时按 FIFO 取该会话最早的未结束流 */
 function pickStreamForReply(chatId: string, msgId?: string): ActiveStream | undefined {
   if (msgId) {
     const st = activeStreams.get(msgId)
@@ -1087,7 +1070,7 @@ function replyFileFor(msgId: string): string {
   return join(dirs.replies, `${msgId.replace(/[^a-zA-Z0-9_-]/g, '_')}.md`)
 }
 
-/** 把一条企微消息作为 handoff 交给 bot */
+/** 把一条企微消息作为 handoff 交给 Orca 目标 */
 async function handoffTo(payload: {
   target: string
   chatId: string
@@ -1132,7 +1115,6 @@ async function handoffTo(payload: {
     '图片请用 view_image 查看、文件请实际读取（PDF 用 pdftotext、Office 用 zipfile 读 XML、文本直接读）；读不到就说明具体缺失，不要猜。',
   ].join('\n')
   const templateVars: Record<string, string> = {
-    bot: resolvedTarget.label,
     target: resolvedTarget.address,
     targetLabel: resolvedTarget.label,
     chatId: payload.chatId,
@@ -1287,7 +1269,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           parts: describeParts(parts),
           state: 'failed',
           note: '消息内容为空，已跳过',
-          bot: targetDisplay,
+          target: targetDisplay,
           mediaErrors: [],
         })
         await finishStream(msgId, chatId, '消息内容为空，未处理。')
@@ -1325,7 +1307,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           parts: describeParts(parts),
           state: mediaErrors.length ? 'failed' : 'delivered',
           note: mediaErrors.length ? `媒体下载失败: ${mediaErrors.join('; ')}` : `→ ${targetDisplay}（${receipt}）`,
-          bot: targetDisplay,
+          target: targetDisplay,
           mediaErrors,
         })
         if (mediaErrors.length) {
@@ -1337,8 +1319,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
             userId,
             where,
             who,
-            bot: targetDisplay,
             target: targetSpec,
+            targetLabel: targetDisplay,
             rawFrame: raw,
             error: 'media failed',
             mediaErrors,
@@ -1371,7 +1353,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           parts: describeParts(parts),
           state: 'failed',
           note: item.note,
-          bot: targetDisplay,
+          target: targetDisplay,
           mediaErrors,
         })
         rememberFailed({
@@ -1382,8 +1364,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
           userId,
           where,
           who,
-          bot: targetDisplay,
           target: targetSpec,
+          targetLabel: targetDisplay,
           rawFrame: raw,
           error: item.note,
           mediaErrors,
@@ -1408,7 +1390,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         parts: describeParts(meta.parts),
         state: 'failed',
         note: status.lastError,
-        bot: targetDisplay,
+        target: targetDisplay,
         mediaErrors: [],
       })
       rememberFailed({
@@ -1419,8 +1401,8 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
         userId: meta.userId,
         where,
         who: meta.who,
-        bot: targetDisplay,
         target: targetSpec,
+        targetLabel: targetDisplay,
         rawFrame: raw,
         error: status.lastError,
         mediaErrors: [],
@@ -1471,7 +1453,7 @@ async function startClient(orca: OrcaWorkerApi): Promise<void> {
       parts: describeParts(parts),
       state: 'processing',
       note: '已接收，排队处理中',
-      bot: targetLabel(resolveTargetSpec(isGroup, chatId, userId)),
+      target: targetLabel(resolveTargetSpec(isGroup, chatId, userId)),
       mediaErrors: [],
     })
     enqueueInbound(chatId, async () => {
@@ -1509,12 +1491,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   let worktreeConfigured = false
   try {
     const parsed: unknown = JSON.parse(await readFile(join(BRIDGE_DIR, 'config.json'), 'utf8'))
-    const bot = readStringField(parsed, 'orcaBot')
     const target = readStringField(parsed, 'orcaTarget')
     const worktree = readStringField(parsed, 'orcaWorktree')
     const pluginDir = readStringField(parsed, 'orcaPluginDir')
     const dataDir = readStringField(parsed, 'dataDir')
-    if (bot) cfg.bot = bot
     if (target) cfg.target = target
     if (dataDir) applyDataDir(dataDir)
     settings.mediaRetryAttempts = clampSetting(readNumberField(parsed, 'mediaRetryAttempts'), settings.mediaRetryAttempts, 1, 10)
@@ -1540,14 +1520,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         : []
     cfg.routes = rawRoutes
       .map((entry) => {
-        const routeBot = readStringField(entry, 'bot')
-        const routeTarget = readStringField(entry, 'target')
+        const target = readStringField(entry, 'target')
         const chatId = readStringField(entry, 'chatId')
         const userId = readStringField(entry, 'userId')
-        const target = routeTarget || (routeBot ? `bot:${routeBot}` : '')
         return target && (chatId || userId) ? { target, ...(chatId ? { chatId } : {}), ...(userId ? { userId } : {}) } : null
       })
-      .filter((entry): entry is BotRoute => entry !== null)
+      .filter((entry): entry is TargetRoute => entry !== null)
     orca.log(`orcaRoutes=${cfg.routes.length}`)
   } catch (e) {
     status.configError = clampLog(e, 200)
@@ -1637,7 +1615,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         parts: typeof record.parts === 'string' ? record.parts : '',
         state: finalState,
         note,
-        bot: typeof record.bot === 'string' && record.bot ? record.bot : targetLabel(defaultTargetSpec()),
+        target: typeof record.target === 'string' && record.target ? record.target : targetLabel(defaultTargetSpec()),
         mediaErrors: Array.isArray(record.mediaErrors)
           ? record.mediaErrors.filter((item): item is string => typeof item === 'string')
           : [],
@@ -1686,13 +1664,11 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         userId: typeof record.userId === 'string' ? record.userId : '',
         where: typeof record.where === 'string' ? record.where : '',
         who: typeof record.who === 'string' ? record.who : '未知',
-        bot: typeof record.bot === 'string' && record.bot ? record.bot : targetLabel(defaultTargetSpec()),
-        target:
-          typeof record.target === 'string' && record.target
-            ? record.target
-            : typeof record.bot === 'string' && record.bot
-              ? `bot:${record.bot}`
-              : defaultTargetSpec(),
+        target: typeof record.target === 'string' && record.target ? record.target : defaultTargetSpec(),
+        targetLabel:
+          typeof record.targetLabel === 'string' && record.targetLabel
+            ? record.targetLabel
+            : targetLabel(defaultTargetSpec()),
         rawFrame: record.rawFrame,
         error: typeof record.error === 'string' ? record.error : '',
         mediaErrors: Array.isArray(record.mediaErrors)
@@ -1750,8 +1726,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       retrying: retryingFailed,
       seen: seenMsgIds.size,
       routes: cfg.routes.length,
-      bot: defaultTargetSpec() ? targetLabel(defaultTargetSpec()) : cfg.bot,
       target: defaultTargetSpec(),
+      targetLabel: defaultTargetSpec() ? targetLabel(defaultTargetSpec()) : '未配置',
       workspaceId: cfg.workspaceId,
       pluginDir: cfg.pluginDir || 'auto',
       replyTargets: replyTargets(cfg.pluginDir),
@@ -1803,8 +1779,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             continue
           }
           const prefix = entry.dispatched ? '[重试补发] ' : ''
-          const targetSpec = entry.target || (entry.bot ? `bot:${entry.bot}` : defaultTargetSpec())
-          const bot = entry.bot || targetLabel(targetSpec)
+          const targetSpec = entry.target || defaultTargetSpec()
+          const targetDisplay = entry.targetLabel || targetLabel(targetSpec)
           const receipt = await handoffTo({
             target: targetSpec,
             chatId: entry.chatId,
@@ -1831,7 +1807,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             who: entry.who,
             summary: `${prefix}${text}`.slice(0, 120),
             ok: true,
-            note: `→ ${bot}（${receipt}）${mediaErrors.length ? '；仍有媒体失败' : '；重试成功'}`,
+            note: `→ ${targetDisplay}（${receipt}）${mediaErrors.length ? '；仍有媒体失败' : '；重试成功'}`,
           })
           upsertMessage({
             id: entry.id,
@@ -1845,8 +1821,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             summary: `${prefix}${partsSummary(parts)}`.slice(0, 120),
             parts: describeParts(parts),
             state: mediaErrors.length ? 'failed' : 'delivered',
-            note: mediaErrors.length ? `重试后仍存在媒体下载失败: ${mediaErrors.join('; ')}` : `重试成功 → ${bot}（${receipt}）`,
-            bot,
+            note: mediaErrors.length ? `重试后仍存在媒体下载失败: ${mediaErrors.join('; ')}` : `重试成功 → ${targetDisplay}（${receipt}）`,
+            target: targetDisplay,
             mediaErrors,
           })
         } catch (e) {
@@ -1866,7 +1842,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             parts: '',
             state: 'failed',
             note: `重试失败: ${entry.error}`,
-            bot: entry.bot || targetLabel(entry.target || defaultTargetSpec()),
+            target: entry.targetLabel || targetLabel(entry.target || defaultTargetSpec()),
             mediaErrors: Array.isArray(entry.mediaErrors) ? entry.mediaErrors : [],
           })
         }

@@ -7,10 +7,10 @@ export type WecomStatus = {
   lastError: string
   since: number
   handled: number
-  /** 派发目标显示名（兼容旧字段：bot 名或目标地址） */
-  bot: string
-  /** 派发目标原始配置（orcaTarget / orcaBot / 路由目标，如 bot:x / dispatch:id / default-agent） */
-  target?: string
+  /** 派发目标原始配置（orcaTarget / orcaRoutes[].target，如 bot:x / dispatch:id / default-agent） */
+  target: string
+  /** 派发目标显示名（Bot 名或目标地址） */
+  targetLabel: string
   /** 派发终端 handle（orchestration send 的发送者身份） */
   dispatcher: string
   workspaceId: string
@@ -45,7 +45,8 @@ export type WecomMessageEntry = {
   parts: string
   state: 'processing' | 'delivered' | 'failed' | 'retried'
   note: string
-  bot: string
+  /** 派发目标显示名 */
+  target: string
   mediaErrors: string[]
 }
 
@@ -57,7 +58,10 @@ export type WecomFailedEntry = {
   userId: string
   where: string
   who: string
-  bot: string
+  /** 派发目标原始配置 */
+  target: string
+  /** 派发目标显示名 */
+  targetLabel: string
   error: string
   mediaErrors: string[]
   dispatched: boolean
@@ -77,11 +81,11 @@ declare module 'orca' {
   interface PluginRequests {
     /** Connection state, dispatch target, dispatcher terminal */
     'wecom.status': { output: WecomStatus }
-    /** Recent handoffs to the bot */
+    /** Recent handoffs to the target */
     'wecom.dispatched': { output: { dispatched: WecomDispatched[] } }
     /** Inbound message ledger with processing state */
     'wecom.messages': { output: { messages: WecomMessageEntry[] } }
-    /** Clear the visible message ledger + dispatched history (does not affect the bot or the failed retry queue) */
+    /** Clear the visible message ledger + dispatched history (does not affect the target or the failed retry queue) */
     'wecom.clear': { output: { ok: boolean } }
     /** Reconnect the long connection and re-resolve the dispatcher terminal */
     'wecom.reconnect': { output: { ok: boolean; error?: string } }

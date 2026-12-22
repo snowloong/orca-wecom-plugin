@@ -9,7 +9,8 @@ function baseStatus(overrides: Partial<WecomStatus> = {}): WecomStatus {
     lastError: '',
     since: Date.now(),
     handled: 3,
-    bot: 'wecom-bot',
+    target: 'bot:example-bot',
+    targetLabel: 'example-bot',
     dispatcher: 'term_test',
     workspaceId: 'ws-1',
     mediaFailures: 1,
@@ -37,7 +38,7 @@ function failedMessage(overrides: Partial<WecomMessageEntry> = {}): WecomMessage
     parts: 'text×1 image×1',
     state: 'failed',
     note: '媒体下载失败: download failed',
-    bot: 'wecom-bot',
+    target: 'example-bot',
     mediaErrors: ['image#1: download failed'],
     ...overrides,
   }

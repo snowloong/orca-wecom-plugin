@@ -1,6 +1,6 @@
 // WeCom Bridge panel — connection + the WeCom-side message log.
-// Orca's own UI shows the bot's work; only this pane shows what arrived from WeCom,
-// whether it reached the bot, and why it failed.
+// Orca's own UI shows the agent's work; only this pane shows what arrived from WeCom,
+// whether it reached the target, and why it failed.
 import {
   atom,
   Badge,
@@ -70,7 +70,7 @@ function inTab(item: WecomMessageEntry, tab: string): boolean {
 function matched(item: WecomMessageEntry, text: string): boolean {
   const needle = text.trim().toLowerCase()
   if (!needle) return true
-  return `${item.msgId} ${item.who} ${item.where} ${item.state} ${item.bot} ${item.summary} ${item.note} ${item.parts}`
+  return `${item.msgId} ${item.who} ${item.where} ${item.state} ${item.target} ${item.summary} ${item.note} ${item.parts}`
     .toLowerCase()
     .includes(needle)
 }
@@ -201,7 +201,7 @@ export default function Panel() {
       </Row>
 
       <Text muted size="xs">
-        {s ? `dispatcher → ${s.bot} · ${s.handled} handed off` : 'Loading…'}
+        {s ? `dispatcher → ${s.targetLabel || s.target || '未配置'} · ${s.handled} handed off` : 'Loading…'}
       </Text>
       <Text muted size="xs">
         {s?.dispatcher
@@ -262,9 +262,9 @@ export default function Panel() {
             q
               ? 'Try another keyword.'
               : tab === TAB_BAD
-                ? 'Messages that failed to reach the bot appear here.'
+                ? 'Messages that failed to reach the target appear here.'
                 : tab === TAB_OK
-                  ? 'Messages handed off to the bot appear here.'
+                  ? 'Messages handed off to the target appear here.'
                   : 'Mention the bot in WeCom and the message appears here.'
           }
           icon="bot"
@@ -288,7 +288,7 @@ export default function Panel() {
           Updated <RelativeTime at={at} muted />
         </Text>
         <Text muted size="xs">
-          {note || `Work happens via ${s?.target || s?.bot || 'the target'}`}
+          {note || `Work happens via ${s?.targetLabel || s?.target || 'the target'}`}
         </Text>
       </Row>
     </Stack>

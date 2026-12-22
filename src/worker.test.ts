@@ -6,7 +6,6 @@ import {
   parseParts,
   parseShellExport,
   pickDefaultAgentAddress,
-  pickRouteBot,
   pickRouteTarget,
   renderTemplate,
   replyTargets,
@@ -58,14 +57,14 @@ test('sanitizes file names and sniffs media extensions', () => {
   assert.equal(sniffExt(Buffer.from('plain')), '')
 })
 
-test('routes by chatId, then userId, then default bot', () => {
+test('routes by chatId, then userId, then default target', () => {
   const routes = [
-    { bot: 'group-bot', chatId: 'chat-g' },
-    { bot: 'user-bot', userId: 'user-1' },
+    { target: 'bot:group-bot', chatId: 'chat-g' },
+    { target: 'dispatch:user-worker', userId: 'user-1' },
   ]
-  assert.equal(pickRouteBot(routes, 'default-bot', 'chat-g', 'user-1'), 'group-bot')
-  assert.equal(pickRouteBot(routes, 'default-bot', 'user-1', 'user-1'), 'user-bot')
-  assert.equal(pickRouteBot(routes, 'default-bot', 'chat-x', 'user-2'), 'default-bot')
+  assert.equal(pickRouteTarget(routes, 'bot:default', 'chat-g', 'user-1'), 'bot:group-bot')
+  assert.equal(pickRouteTarget(routes, 'bot:default', 'user-1', 'user-1'), 'dispatch:user-worker')
+  assert.equal(pickRouteTarget(routes, 'bot:default', 'chat-x', 'user-2'), 'bot:default')
 })
 
 test('parses shell exports, ignoring comments and stripping quotes', () => {
@@ -114,7 +113,7 @@ test('resolves configurable data dirs, clamps timings and renders prompt templat
 
 test('resolves bot, worker and default-agent dispatch targets', () => {
   const routes = [
-    { bot: 'group-bot', chatId: 'chat-g' },
+    { target: 'bot:group-bot', chatId: 'chat-g' },
     { target: 'dispatch:disp-1', userId: 'user-1' },
     { target: 'default-agent', chatId: 'chat-agent' },
   ]
