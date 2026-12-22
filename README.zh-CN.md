@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.9.1** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.9.2** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给 Orca 里的 Bot。Bot 在自己的 Orca 会话里处理消息，并在原企业微信会话里回复。
 
@@ -358,5 +358,7 @@ orca plugin release-entry . --json
 ---
 
 ## 9. 许可 / 支持
+
+本项目采用 MIT 许可证 — 见 [LICENSE](./LICENSE)。
 
 问题反馈与源码：<https://github.com/snowloong/orca-wecom-plugin>。反馈问题时请附上 `wecom.diagnostics` 输出和相关 `orca plugin logs` 日志行（不要包含任何密钥）。

@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.9.1** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.9.2** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds the WeCom (企业微信) API-mode long connection (WebSocket) and hands every inbound message to an Orca Bot. The bot works in its own Orca chat and replies in the original WeCom conversation.
 
@@ -358,5 +358,7 @@ Release flow for the marketplace:
 ---
 
 ## 9. License / support
+
+MIT licensed — see [LICENSE](./LICENSE).
 
 Issues and source: <https://github.com/snowloong/orca-wecom-plugin>. Include `wecom.diagnostics` output and relevant `orca plugin logs` lines when reporting problems (never include secrets).

@@ -113,7 +113,7 @@ const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
 const MAX_INBOUND_FILE_BYTES = 200 * 1024 * 1024
 const INBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000
-export const PLUGIN_VERSION = '0.9.1'
+export const PLUGIN_VERSION = '0.9.2'
 
 const CHILD_PATH = [
   `${HOME}/.nvm/versions/node/v22.21.1/bin`,
