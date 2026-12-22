@@ -7,27 +7,31 @@
 <style>
   :root {
     --bg: var(--orca-background, #ffffff);
-    --fg: var(--orca-foreground, #1f2937);
-    --fg2: var(--orca-muted-foreground, #6b7280);
+    --fg: var(--orca-foreground, #1c2027);
+    --fg2: var(--orca-muted-foreground, color-mix(in srgb, var(--fg) 58%, var(--bg)));
     --card: var(--orca-card, #ffffff);
-    --surface: var(--orca-muted, #f3f4f6);
-    --border: var(--orca-border, #e5e7eb);
-    --input: var(--orca-input-border, #d1d5db);
-    --accent: var(--orca-accent, #2563eb);
+    --surface: var(--orca-muted, color-mix(in srgb, var(--fg) 4%, var(--bg)));
+    --surface2: color-mix(in srgb, var(--fg) 7%, var(--bg));
+    --border: var(--orca-border, color-mix(in srgb, var(--fg) 11%, var(--bg)));
+    --border-strong: color-mix(in srgb, var(--fg) 19%, var(--bg));
+    --input: var(--orca-input-border, color-mix(in srgb, var(--fg) 17%, var(--bg)));
+    --accent: var(--orca-accent, #1565d8);
     --accent-fg: #fff;
-    --ok: #16a34a;
-    --ok-bg: rgba(22, 163, 74, .12);
-    --warn: #d97706;
-    --warn-bg: rgba(217, 119, 6, .12);
-    --danger: #dc2626;
-    --danger-bg: rgba(220, 38, 38, .12);
-    --radius: 10px;
+    --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--bg));
+    --ok: #15803d;
+    --ok-bg: color-mix(in srgb, var(--ok) 11%, transparent);
+    --warn: #b45309;
+    --warn-bg: color-mix(in srgb, var(--warn) 11%, transparent);
+    --danger: #c81e1e;
+    --danger-bg: color-mix(in srgb, var(--danger) 10%, transparent);
+    --radius: 12px;
+    --radius-sm: 8px;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body {
-    font: 12.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    font: 12.5px/1.55 "Avenir Next", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
     color: var(--fg); background: var(--bg); padding: 12px;
   }
   h1 { font-size: 16px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
@@ -111,6 +115,59 @@
   .hidden { display: none !important; }
   .spin { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- configuration page ---------- */
+  .cfg-page { display: flex; flex-direction: column; gap: 10px; padding-top: 2px; }
+  .cfg-top { display: flex; align-items: flex-start; gap: 12px; padding: 2px 2px 0; }
+  .cfg-top-copy { min-width: 0; flex: 1; }
+  .cfg-top h2 { font-size: 16px; line-height: 1.25; font-weight: 600; letter-spacing: -0.015em; margin: 0 0 3px; }
+  .cfg-top p { margin: 0; font-size: 11px; line-height: 1.45; color: var(--fg2); max-width: 48ch; }
+  .cfg-save { flex: none; height: 31px; padding: 0 12px; border-radius: var(--radius-sm); font-size: 11.5px; font-weight: 600; gap: 6px; }
+  .cfg-save svg { width: 13px; height: 13px; }
+  .cfg-section { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; }
+  .cfg-section-body { padding: 13px 14px; }
+  .cfg-sec-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+  .cfg-sec-head h3, .cfg-summary-title { font-size: 12.5px; font-weight: 600; letter-spacing: 0; margin: 0; color: var(--fg); }
+  .cfg-sec-head p { margin: 2px 0 0; font-size: 10.5px; line-height: 1.45; color: var(--fg2); }
+  .cfg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+  .cfg-field { min-width: 0; }
+  .cfg-field.full { grid-column: 1 / -1; }
+  .cfg-field label { display: block; font-size: 10.5px; line-height: 1.35; font-weight: 500; color: var(--fg2); margin: 0 0 4px; letter-spacing: 0.01em; }
+  .cfg-field input, .cfg-field textarea { width: 100%; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--input); background: color-mix(in srgb, var(--fg) 2%, var(--bg)); color: var(--fg); font-size: 12px; }
+  .cfg-field input { height: 32px; }
+  .cfg-field input:hover, .cfg-field textarea:hover { border-color: var(--border-strong); }
+  .cfg-field input:focus, .cfg-field textarea:focus { background: var(--card); border-color: var(--accent); outline: 2px solid color-mix(in srgb, var(--accent) 28%, transparent); outline-offset: 1px; }
+  .cfg-field textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
+  .cfg-unit { position: relative; }
+  .cfg-unit input { padding-right: 40px; }
+  .cfg-unit span { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); font-size: 10px; color: var(--fg2); pointer-events: none; letter-spacing: 0.02em; }
+  .cfg-note { margin: 0 0 10px; font-size: 10.5px; color: var(--fg2); line-height: 1.45; }
+  .cfg-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--surface); border: 1px solid var(--border); max-width: 100%; flex-wrap: wrap; }
+  .cfg-seg label { position: relative; display: inline-flex; margin: 0; cursor: pointer; }
+  .cfg-seg input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .cfg-seg span { display: inline-flex; align-items: center; justify-content: center; min-height: 26px; padding: 0 11px; border-radius: 6px; font-size: 11px; color: var(--fg2); white-space: nowrap; transition: background-color .14s ease, color .14s ease; }
+  .cfg-seg input:checked + span { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 13%, transparent); }
+  .cfg-seg input:focus-visible + span { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+  .cfg-section.collapsible { overflow: hidden; }
+  .cfg-section.collapsible > summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 11px 14px; cursor: pointer; }
+  .cfg-section.collapsible > summary::-webkit-details-marker { display: none; }
+  .cfg-section.collapsible > summary:hover { background: color-mix(in srgb, var(--fg) 2.5%, var(--bg)); }
+  .cfg-summary-copy { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+  .cfg-summary-meta { font-size: 10.5px; line-height: 1.35; color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cfg-summary-chev { width: 15px; height: 15px; flex: none; color: var(--fg2); transition: transform .15s ease; }
+  .cfg-section.collapsible[open] > summary .cfg-summary-chev { transform: rotate(90deg); }
+  .cfg-section.collapsible > .cfg-section-body { border-top: 1px solid var(--border); }
+  .cfg-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 2px 2px 2px; font-size: 10.5px; color: var(--fg2); }
+  .cfg-footer code { font-family: var(--mono); font-size: 10px; color: var(--fg2); }
+  .cfg-footer-actions { display: flex; align-items: center; gap: 9px; margin-left: auto; }
+  .cfg-dirty { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--warn); }
+  .cfg-dirty::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .cfg-banner { margin: 0; }
+  @media (max-width: 390px) {
+    .cfg-top { flex-direction: column; gap: 8px; }
+    .cfg-save { align-self: flex-start; }
+    .cfg-section-body { padding: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -207,55 +264,110 @@
   </section>
 
   <section id="tab-config" class="hidden">
-    <div class="card tight">
-      <div class="card-head">
-        <h2 data-i18n="configTitle">Dispatch & runtime settings</h2>
-        <span class="spacer"></span>
-        <button id="btnConfigSave" class="primary" data-i18n="configSave">Save configuration</button>
+    <div class="cfg-page">
+      <div class="cfg-top">
+        <div class="cfg-top-copy">
+          <h2 data-i18n="configTitle">Configuration</h2>
+          <p data-i18n="configHint">Tune dispatch targets, language and runtime settings. Saved changes apply to new messages.</p>
+        </div>
+        <button id="btnConfigSave" class="primary cfg-save" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+          <span data-i18n="configSave">Save changes</span>
+        </button>
       </div>
-      <div class="hint" data-i18n="configHint">Changes apply to new messages immediately; connection and workspace changes take full effect after the next reconnect or restart.</div>
-      <div id="configErr" class="banner err hidden"></div>
-      <div id="configOk" class="banner ok hidden"></div>
+      <div id="configErr" class="banner err cfg-banner hidden"></div>
+      <div id="configOk" class="banner ok cfg-banner hidden"></div>
 
-      <div class="section-title" data-i18n="sectionLanguage">Language</div>
-      <div class="form-grid">
-        <div>
-          <label data-i18n="languageLabel">Interface language</label>
-          <select id="cLanguage">
-            <option value="auto" data-i18n="langAuto">Auto (follow Orca)</option>
-            <option value="zh" data-i18n="langZh">简体中文</option>
-            <option value="en" data-i18n="langEn">English</option>
-          </select>
-          <div class="field-hint" data-i18n="languageHint">Defaults to Orca's UI language. Worker cards, notifications and status bar follow it too.</div>
+      <div class="cfg-section">
+        <div class="cfg-section-body">
+          <div class="cfg-sec-head"><div>
+            <h3 data-i18n="secBasicTitle">Dispatch & workspace</h3>
+            <p data-i18n="secBasicHint">Where messages go by default, and where the bridge keeps its data.</p>
+          </div></div>
+          <div class="cfg-grid">
+            <div class="cfg-field"><label data-i18n="cfgTargetLabel">Default dispatch target</label><input id="cTarget" placeholder="default-agent"></div>
+            <div class="cfg-field"><label data-i18n="cfgWorktreeLabel">Orca workspace</label><input id="cWorktree" placeholder="id:<workspace-id>::<workspace-path>"></div>
+            <div class="cfg-field"><label data-i18n="cfgPluginDirLabel">Reply target override</label><input id="cPluginDir" data-i18n-ph="cfgPluginDirPh" placeholder="Leave empty to auto-detect plugin key"></div>
+            <div class="cfg-field"><label data-i18n="cfgDataDirLabel">Data directory</label><input id="cDataDir" placeholder="~/.wecom-bridge"></div>
+          </div>
         </div>
       </div>
 
-      <div class="section-title" data-i18n="sectionTarget">Targets & directories</div>
-      <div class="form-grid">
-        <div><label data-i18n="cfgTargetLabel">Default dispatch target (orcaTarget)</label><input id="cTarget" placeholder="default-agent"></div>
-        <div><label data-i18n="cfgWorktreeLabel">Orca workspace (orcaWorktree)</label><input id="cWorktree" placeholder="id:<workspace-id>::<workspace-path>"></div>
-        <div><label data-i18n="cfgPluginDirLabel">Reply target override (orcaPluginDir)</label><input id="cPluginDir" data-i18n-ph="cfgPluginDirPh" placeholder="Leave empty to auto-detect plugin key"></div>
-        <div><label data-i18n="cfgDataDirLabel">Data directory (dataDir)</label><input id="cDataDir" placeholder="~/.wecom-bridge"></div>
+      <div class="cfg-section">
+        <div class="cfg-section-body">
+          <div class="cfg-sec-head"><div>
+            <h3 data-i18n="secLanguageTitle">Interface language</h3>
+            <p data-i18n="languageHint">Follows Orca by default. Stream cards, notifications and the status bar use the same language.</p>
+          </div></div>
+          <div class="cfg-seg" role="radiogroup" data-i18n-aria="secLanguageTitle">
+            <label><input type="radio" name="language" value="auto" checked><span data-i18n="langAuto">Auto (follow Orca)</span></label>
+            <label><input type="radio" name="language" value="zh"><span data-i18n="langZh">简体中文</span></label>
+            <label><input type="radio" name="language" value="en"><span data-i18n="langEn">English</span></label>
+          </div>
+        </div>
       </div>
 
-      <div class="section-title" data-i18n="sectionRouting">Retry & timeouts</div>
-      <div class="form-grid">
-        <div><label data-i18n="cfgRetryLabel">Media retry attempts (1-10)</label><input id="cRetryAttempts" type="number" min="1" max="10"></div>
-        <div><label data-i18n="cfgRetryDelayLabel">Media retry backoff ms</label><input id="cRetryDelay" type="number" min="0" max="60000"></div>
-        <div><label data-i18n="cfgStreamTimeoutLabel">Stream card timeout ms</label><input id="cStreamTimeout" type="number" min="10000" max="3600000"></div>
-        <div><label data-i18n="cfgHandoffTimeoutLabel">Handoff timeout ms</label><input id="cHandoffTimeout" type="number" min="10000" max="600000"></div>
-        <div><label data-i18n="cfgCommandTimeoutLabel">Command timeout ms</label><input id="cCommandTimeout" type="number" min="1000" max="600000"></div>
-        <div><label data-i18n="cfgRetentionLabel">Attachment retention days (0 = keep)</label><input id="cRetentionDays" type="number" min="0" max="3650"></div>
-        <div><label data-i18n="cfgMaxMediaLabel">Max attachment size MB (1-2048)</label><input id="cMaxMediaMB" type="number" min="1" max="2048"></div>
-        <div class="full"><label data-i18n="cfgRoutesLabel">Routes JSON array (orcaRoutes)</label><textarea id="cRoutes" class="mono" rows="3" data-i18n-ph="cfgRoutesPh" placeholder='[{"chatId":"wr...","target":"bot:my-bot"}]'></textarea></div>
-      </div>
+      <details class="cfg-section collapsible" id="secRetry">
+        <summary>
+          <span class="cfg-summary-copy">
+            <span class="cfg-summary-title" data-i18n="secRetryTitle">Media, retries & timeouts</span>
+            <span class="cfg-summary-meta" id="retrySummary"></span>
+          </span>
+          <svg class="cfg-summary-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </summary>
+        <div class="cfg-section-body">
+          <p class="cfg-note" data-i18n="secRetryHint">Limits for attachment downloads, streaming cards and dispatch commands.</p>
+          <div class="cfg-grid">
+            <div class="cfg-field"><label data-i18n="cfgRetryLabel">Media retry attempts</label><div class="cfg-unit"><input id="cRetryAttempts" type="number" min="1" max="10"><span data-i18n="unitTimes">×</span></div></div>
+            <div class="cfg-field"><label data-i18n="cfgRetryDelayLabel">Retry backoff</label><div class="cfg-unit"><input id="cRetryDelay" type="number" min="0" max="60000"><span>ms</span></div></div>
+            <div class="cfg-field"><label data-i18n="cfgStreamTimeoutLabel">Stream card timeout</label><div class="cfg-unit"><input id="cStreamTimeout" type="number" min="10000" max="3600000"><span>ms</span></div></div>
+            <div class="cfg-field"><label data-i18n="cfgHandoffTimeoutLabel">Handoff timeout</label><div class="cfg-unit"><input id="cHandoffTimeout" type="number" min="10000" max="600000"><span>ms</span></div></div>
+            <div class="cfg-field"><label data-i18n="cfgCommandTimeoutLabel">Command timeout</label><div class="cfg-unit"><input id="cCommandTimeout" type="number" min="1000" max="600000"><span>ms</span></div></div>
+            <div class="cfg-field"><label data-i18n="cfgRetentionLabel">Attachment retention</label><div class="cfg-unit"><input id="cRetentionDays" type="number" min="0" max="3650"><span data-i18n="unitDays">days</span></div></div>
+            <div class="cfg-field"><label data-i18n="cfgMaxMediaLabel">Max attachment size</label><div class="cfg-unit"><input id="cMaxMediaMB" type="number" min="1" max="2048"><span>MB</span></div></div>
+          </div>
+        </div>
+      </details>
 
-      <div class="section-title" data-i18n="sectionPrompt">Prompts</div>
-      <div class="form-grid">
-        <div class="full"><label data-i18n="cfgHandoffPromptLabel">handoffPrompt template (optional; leave empty for built-in)</label><textarea id="cHandoffPrompt" rows="3" data-i18n-ph="cfgHandoffPromptPh" placeholder="Supports {{target}} {{targetLabel}} {{replyFile}} {{replyCommand}} {{text}} …"></textarea></div>
-        <div class="full"><label data-i18n="cfgReplyPromptLabel">Additional reply instructions (replyPrompt, optional)</label><textarea id="cReplyPrompt" rows="2" data-i18n-ph="cfgReplyPromptPh" placeholder="e.g. Reply concisely in English: conclusion first, then steps"></textarea></div>
+      <details class="cfg-section collapsible" id="secRoutes">
+        <summary>
+          <span class="cfg-summary-copy">
+            <span class="cfg-summary-title" data-i18n="secRoutesTitle">Routing</span>
+            <span class="cfg-summary-meta" id="routesSummary"></span>
+          </span>
+          <svg class="cfg-summary-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </summary>
+        <div class="cfg-section-body">
+          <p class="cfg-note" data-i18n="secRoutesHint">Override the default target per group chatId or direct userId.</p>
+          <div class="cfg-field full"><label data-i18n="cfgRoutesLabel">orcaRoutes JSON</label><textarea id="cRoutes" class="mono" rows="4" data-i18n-ph="cfgRoutesPh" placeholder='[{"chatId":"wr...","target":"bot:my-bot"}]'></textarea></div>
+        </div>
+      </details>
+
+      <details class="cfg-section collapsible" id="secPrompts">
+        <summary>
+          <span class="cfg-summary-copy">
+            <span class="cfg-summary-title" data-i18n="secPromptsTitle">Prompts</span>
+            <span class="cfg-summary-meta" id="promptsSummary"></span>
+          </span>
+          <svg class="cfg-summary-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </summary>
+        <div class="cfg-section-body">
+          <p class="cfg-note" data-i18n="secPromptsHint">Customize instructions sent to the Orca target. Leave empty to use the built-in template.</p>
+          <div class="cfg-field full" style="margin-bottom:10px"><label data-i18n="cfgHandoffPromptLabel">Handoff template</label><textarea id="cHandoffPrompt" rows="3" data-i18n-ph="cfgHandoffPromptPh" placeholder="Supports {{target}} {{targetLabel}} {{replyFile}} {{replyCommand}} {{text}} …"></textarea></div>
+          <div class="cfg-field full"><label data-i18n="cfgReplyPromptLabel">Additional reply instructions</label><textarea id="cReplyPrompt" rows="2" data-i18n-ph="cfgReplyPromptPh" placeholder="e.g. Reply concisely in English: conclusion first, then steps"></textarea></div>
+        </div>
+      </details>
+
+      <div class="cfg-footer">
+        <span id="configMeta"></span>
+        <div class="cfg-footer-actions">
+          <span id="cfgDirty" class="cfg-dirty hidden" data-i18n="cfgDirty">Unsaved changes</span>
+          <button id="btnConfigSaveBottom" class="primary cfg-save" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>
+            <span data-i18n="configSave">Save changes</span>
+          </button>
+        </div>
       </div>
-      <div class="footer" id="configMeta"></div>
     </div>
   </section>
 
@@ -294,14 +406,24 @@
       qrRemain: '剩余约 {n} 秒', qrNoSession: '二维码会话不存在或已过期', qrSuccessPill: '扫码成功', qrBotIdLabel: 'BotID', qrSave: '保存并连接', qrNeedName: '请填写连接名称',
       connNameLabel: '连接名称', connNamePh: '例如：研发助手', targetPh: 'default-agent / bot:my-bot / dispatch:id',
       manualSummaryAdd: '手动添加 / 编辑 Bot 连接', manualSummaryEdit: '编辑连接：{name}', manualBotIdLabel: 'BotID', manualBotIdPh: '企微管理后台的 BotID', manualSecretLabel: 'Secret', manualSecretPh: '编辑时留空保持不变', manualEnabled: '启用并在保存后连接', manualSave: '保存连接',
-      configTitle: '派发与运行设置', configSave: '保存配置', configSaved: '配置已保存',
-      configHint: '修改后立即应用于新消息；连接/工作区设置将在下次重连或重启后完全生效。',
+      configTitle: '配置', configSave: '保存更改', configSaved: '配置已保存', cfgDirty: '有未保存修改',
+      configHint: '调整派发目标、语言与运行参数，保存后对新消息生效。',
       sectionLanguage: '语言', languageLabel: '界面语言', langAuto: '自动（跟随 Orca）', langZh: '简体中文', langEn: 'English',
-      languageHint: '默认读取 Orca 界面语言；流式卡片、通知和状态栏也会同步使用该语言。',
-      sectionTarget: '目标与目录', cfgTargetLabel: '默认派发目标 orcaTarget', cfgWorktreeLabel: 'Orca 工作区 orcaWorktree', cfgPluginDirLabel: '回复目标覆盖 orcaPluginDir', cfgPluginDirPh: '留空自动尝试插件 key', cfgDataDirLabel: '数据目录 dataDir',
-      sectionRouting: '路由与重试', cfgRetryLabel: '媒体重试次数 mediaRetryAttempts (1-10)', cfgRetryDelayLabel: '媒体重试退避 ms mediaRetryDelayMs', cfgStreamTimeoutLabel: '流式卡片超时 ms streamTimeoutMs', cfgHandoffTimeoutLabel: '派发超时 ms handoffTimeoutMs', cfgCommandTimeoutLabel: '命令超时 ms commandTimeoutMs', cfgRetentionLabel: '附件保留天数 inboxRetentionDays (0=不清理)', cfgMaxMediaLabel: '单附件上限 MB maxMediaMB (1-2048)', cfgRoutesLabel: '路由表 orcaRoutes (JSON 数组)', cfgRoutesPh: '[{\"chatId\":\"wr...\",\"target\":\"bot:my-bot\"}]',
-      sectionPrompt: 'Prompt', cfgHandoffPromptLabel: 'handoffPrompt 模板（可选，留空使用内置提示词）', cfgHandoffPromptPh: '支持 {{target}} {{targetLabel}} {{replyFile}} {{replyCommand}} {{text}} …', cfgReplyPromptLabel: 'replyPrompt 附加回复要求（可选）', cfgReplyPromptPh: '例如：用中文简洁回复，先给结论，再列步骤',
-      configMeta: 'v{version} · config: <code class="mono">{path}</code>', configRoutesInvalid: 'orcaRoutes 不是合法 JSON：{error}', configRoutesArray: 'orcaRoutes 必须是 JSON 数组', saveFailed: '保存失败',
+      languageHint: '默认跟随 Orca 界面语言；流式卡片、通知和状态栏保持同一语言。',
+      secBasicTitle: '派发与工作区', secBasicHint: '消息默认交给哪里，以及插件读取和保存数据的位置。',
+      secLanguageTitle: '界面语言',
+      cfgTargetLabel: '默认派发目标', cfgWorktreeLabel: 'Orca 工作区', cfgPluginDirLabel: '回复目标覆盖', cfgPluginDirPh: '留空自动尝试插件 key', cfgDataDirLabel: '数据目录',
+      sectionTarget: '目标与目录', sectionRouting: '路由与重试',
+      secRetryTitle: '媒体、重试与超时', secRetryHint: '附件下载、流式卡片与派发命令的限制。',
+      cfgRetryLabel: '媒体重试次数', cfgRetryDelayLabel: '重试退避', cfgStreamTimeoutLabel: '流式卡片超时', cfgHandoffTimeoutLabel: '派发超时', cfgCommandTimeoutLabel: '命令超时', cfgRetentionLabel: '附件保留', cfgMaxMediaLabel: '单附件上限',
+      cfgRoutesLabel: 'orcaRoutes JSON', cfgRoutesPh: '[{\"chatId\":\"wr...\",\"target\":\"bot:my-bot\"}]', cfgRoutesHint: '',
+      secRoutesTitle: '路由', secRoutesHint: '按群聊 chatId 或单聊 userId 覆盖默认目标。', routesNone: '未设置，使用默认目标',
+      summaryRetry: '{attempts}× 重试 · {delay} ms · 流式 {minutes} 分钟', summaryRoutes: '{n} 条路由',
+      unitTimes: '次', unitDays: '天',
+      sectionPrompt: 'Prompt', secPromptsTitle: '提示词', secPromptsHint: '自定义交给 Orca 目标的指令，留空使用内置模板。',
+      cfgHandoffPromptLabel: 'Handoff 模板', cfgHandoffPromptPh: '支持 {{target}} {{targetLabel}} {{replyFile}} {{replyCommand}} {{text}} …', cfgReplyPromptLabel: '附加回复要求', cfgReplyPromptPh: '例如：用中文简洁回复，先给结论，再列步骤',
+      summaryPromptsCustom: '{n} 项已自定义', summaryPromptsDefault: '使用内置模板',
+      configMeta: 'v{version} · <code class="mono">{path}</code>', configRoutesInvalid: 'orcaRoutes 不是合法 JSON：{error}', configRoutesArray: 'orcaRoutes 必须是 JSON 数组', saveFailed: '保存失败',
       configLoading: '加载中…'
     },
     en: {
@@ -335,14 +457,24 @@
       qrRemain: 'About {n}s remaining', qrNoSession: 'QR session missing or expired', qrSuccessPill: 'Scan succeeded', qrBotIdLabel: 'BotID', qrSave: 'Save and connect', qrNeedName: 'Connection name is required',
       connNameLabel: 'Connection name', connNamePh: 'e.g. Dev assistant', targetPh: 'default-agent / bot:my-bot / dispatch:id',
       manualSummaryAdd: 'Add / edit bot connection manually', manualSummaryEdit: 'Edit connection: {name}', manualBotIdLabel: 'BotID', manualBotIdPh: 'BotID from WeCom admin', manualSecretLabel: 'Secret', manualSecretPh: 'Leave empty when editing to keep current secret', manualEnabled: 'Enabled and connect after saving', manualSave: 'Save connection',
-      configTitle: 'Dispatch & runtime settings', configSave: 'Save configuration', configSaved: 'Configuration saved',
-      configHint: 'Changes apply to new messages immediately; connection and workspace changes take full effect after the next reconnect or restart.',
+      configTitle: 'Configuration', configSave: 'Save changes', configSaved: 'Configuration saved', cfgDirty: 'Unsaved changes',
+      configHint: 'Tune dispatch targets, language and runtime settings. Saved changes apply to new messages.',
       sectionLanguage: 'Language', languageLabel: 'Interface language', langAuto: 'Auto (follow Orca)', langZh: '简体中文', langEn: 'English',
-      languageHint: "Defaults to Orca's UI language. Streaming cards, notifications and the status bar follow it too.",
-      sectionTarget: 'Targets & directories', cfgTargetLabel: 'Default dispatch target (orcaTarget)', cfgWorktreeLabel: 'Orca workspace (orcaWorktree)', cfgPluginDirLabel: 'Reply target override (orcaPluginDir)', cfgPluginDirPh: 'Leave empty to auto-detect plugin key', cfgDataDirLabel: 'Data directory (dataDir)',
-      sectionRouting: 'Retry & timeouts', cfgRetryLabel: 'Media retry attempts (1-10)', cfgRetryDelayLabel: 'Media retry backoff ms', cfgStreamTimeoutLabel: 'Stream card timeout ms', cfgHandoffTimeoutLabel: 'Handoff timeout ms', cfgCommandTimeoutLabel: 'Command timeout ms', cfgRetentionLabel: 'Attachment retention days (0 = keep)', cfgMaxMediaLabel: 'Max attachment size MB (1-2048)', cfgRoutesLabel: 'Routes JSON array (orcaRoutes)', cfgRoutesPh: '[{\"chatId\":\"wr...\",\"target\":\"bot:my-bot\"}]',
-      sectionPrompt: 'Prompts', cfgHandoffPromptLabel: 'handoffPrompt template (optional; leave empty for built-in)', cfgHandoffPromptPh: 'Supports {{target}} {{targetLabel}} {{replyFile}} {{replyCommand}} {{text}} …', cfgReplyPromptLabel: 'Additional reply instructions (replyPrompt, optional)', cfgReplyPromptPh: 'e.g. Reply concisely in English: conclusion first, then steps',
-      configMeta: 'v{version} · config: <code class="mono">{path}</code>', configRoutesInvalid: 'orcaRoutes is not valid JSON: {error}', configRoutesArray: 'orcaRoutes must be a JSON array', saveFailed: 'Save failed',
+      languageHint: "Follows Orca's UI language by default. Stream cards, notifications and the status bar use the same language.",
+      secBasicTitle: 'Dispatch & workspace', secBasicHint: 'Where messages go by default, and where the bridge keeps its data.',
+      secLanguageTitle: 'Interface language',
+      cfgTargetLabel: 'Default dispatch target', cfgWorktreeLabel: 'Orca workspace', cfgPluginDirLabel: 'Reply target override', cfgPluginDirPh: 'Leave empty to auto-detect plugin key', cfgDataDirLabel: 'Data directory',
+      sectionTarget: 'Targets & directories', sectionRouting: 'Retry & timeouts',
+      secRetryTitle: 'Media, retries & timeouts', secRetryHint: 'Limits for attachment downloads, streaming cards and dispatch commands.',
+      cfgRetryLabel: 'Media retry attempts', cfgRetryDelayLabel: 'Retry backoff', cfgStreamTimeoutLabel: 'Stream card timeout', cfgHandoffTimeoutLabel: 'Handoff timeout', cfgCommandTimeoutLabel: 'Command timeout', cfgRetentionLabel: 'Attachment retention', cfgMaxMediaLabel: 'Max attachment size',
+      cfgRoutesLabel: 'orcaRoutes JSON', cfgRoutesPh: '[{\"chatId\":\"wr...\",\"target\":\"bot:my-bot\"}]', cfgRoutesHint: '',
+      secRoutesTitle: 'Routing', secRoutesHint: 'Override the default target per group chatId or direct userId.', routesNone: 'None — default target',
+      summaryRetry: '{attempts}× retry · {delay} ms · {minutes}m stream', summaryRoutes: '{n} route(s)',
+      unitTimes: '×', unitDays: 'days',
+      sectionPrompt: 'Prompts', secPromptsTitle: 'Prompts', secPromptsHint: 'Customize instructions sent to the Orca target. Leave empty to use the built-in template.',
+      cfgHandoffPromptLabel: 'Handoff template', cfgHandoffPromptPh: 'Supports {{target}} {{targetLabel}} {{replyFile}} {{replyCommand}} {{text}} …', cfgReplyPromptLabel: 'Additional reply instructions', cfgReplyPromptPh: 'e.g. Reply concisely in English: conclusion first, then steps',
+      summaryPromptsCustom: '{n} customized', summaryPromptsDefault: 'Using built-in template',
+      configMeta: 'v{version} · <code class="mono">{path}</code>', configRoutesInvalid: 'orcaRoutes is not valid JSON: {error}', configRoutesArray: 'orcaRoutes must be a JSON array', saveFailed: 'Save failed',
       configLoading: 'Loading…'
     }
   };
@@ -435,6 +567,7 @@
       $('subtitle').textContent = t('loading');
     }
     updateManualLabels();
+    updateConfigSummaries();
   }
 
   // ---------- data load ----------
@@ -751,6 +884,37 @@
   }
 
   // ---------- config ----------
+  function currentLanguageChoice() {
+    var checked = document.querySelector('input[name="language"]:checked');
+    return checked ? checked.value : 'auto';
+  }
+  function updateConfigSummaries() {
+    if (!$('retrySummary')) return;
+    var attempts = Number($('cRetryAttempts').value) || 0;
+    var delay = Number($('cRetryDelay').value) || 0;
+    var streamMs = Number($('cStreamTimeout').value) || 0;
+    var minutes = Math.max(1, Math.round(streamMs / 60000));
+    $('retrySummary').textContent = t('summaryRetry', { attempts: attempts, delay: delay, minutes: minutes });
+    var routeCount = 0;
+    try {
+      var parsed = JSON.parse($('cRoutes').value.trim() || '[]');
+      if (Array.isArray(parsed)) routeCount = parsed.length;
+    } catch (e) { routeCount = 0; }
+    $('routesSummary').textContent = routeCount ? t('summaryRoutes', { n: routeCount }) : t('routesNone');
+    var custom = ($('cHandoffPrompt').value.trim() ? 1 : 0) + ($('cReplyPrompt').value.trim() ? 1 : 0);
+    $('promptsSummary').textContent = custom ? t('summaryPromptsCustom', { n: custom }) : t('summaryPromptsDefault');
+  }
+  function setConfigDirty(dirty) {
+    state.configDirty = !!dirty;
+    var el = $('cfgDirty');
+    if (el) el.classList.toggle('hidden', !state.configDirty);
+  }
+  function setConfigSaving(saving) {
+    ['btnConfigSave', 'btnConfigSaveBottom'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.disabled = !!saving;
+    });
+  }
   function fillConfigForm(cfg) {
     if (!cfg) return;
     $('cTarget').value = cfg.orcaTarget || '';
@@ -768,8 +932,12 @@
     $('cHandoffPrompt').value = cfg.handoffPrompt || '';
     $('cReplyPrompt').value = cfg.replyPrompt || '';
     var languageValue = settingLang(cfg.language);
-    $('cLanguage').value = languageValue;
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="language"]'), function (radio) {
+      radio.checked = radio.value === languageValue;
+    });
     $('configMeta').innerHTML = t('configMeta', { version: esc(cfg.version || ''), path: esc(cfg.configPath || '') });
+    updateConfigSummaries();
+    setConfigDirty(false);
   }
   function saveConfig() {
     showBanner($('configErr'), '', 'err');
@@ -793,9 +961,9 @@
       orcaRoutes: routes,
       handoffPrompt: $('cHandoffPrompt').value,
       replyPrompt: $('cReplyPrompt').value,
-      language: $('cLanguage').value
+      language: currentLanguageChoice()
     };
-    $('btnConfigSave').disabled = true;
+    setConfigSaving(true);
     req('wecom.config.save', body).then(function (res) {
       if (!res || res.ok === false) throw new Error((res && res.error) || t('saveFailed'));
       if (res.config) { state.config = res.config; fillConfigForm(res.config); }
@@ -804,7 +972,7 @@
       renderAll();
       return refresh(false);
     }).catch(function (e) { showBanner($('configErr'), e && e.message ? e.message : String(e), 'err'); })
-      .then(function () { $('btnConfigSave').disabled = false; });
+      .then(function () { setConfigSaving(false); });
   }
 
   // ---------- events ----------
@@ -867,6 +1035,18 @@
   $('btnManualSave').addEventListener('click', saveManual);
   $('btnManualCancel').addEventListener('click', resetManual);
   $('btnConfigSave').addEventListener('click', saveConfig);
+  $('btnConfigSaveBottom').addEventListener('click', saveConfig);
+  (function () {
+    var configTab = $('tab-config');
+    function onConfigEdit(event) {
+      if (!event.target || !event.target.closest || !event.target.closest('.cfg-page')) return;
+      setConfigDirty(true);
+      showBanner($('configOk'), '', 'ok');
+      updateConfigSummaries();
+    }
+    configTab.addEventListener('input', onConfigEdit);
+    configTab.addEventListener('change', onConfigEdit);
+  })();
   $('connList').addEventListener('click', function (event) {
     var btn = event.target && event.target.closest ? event.target.closest('button[data-act]') : null;
     if (!btn) return;
