@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.13.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.14.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds the WeCom (企业微信) API-mode long connection (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 
@@ -42,6 +42,7 @@ Key properties:
 - **Retry / recovery**: panel retry re-fetches media and re-dispatches failed messages (`[重试补发]` prefix when the original handoff already succeeded); reconnect rebuilds the connection and dispatcher terminal; mutex-guarded.
 - **Security**: raw WebSocket frames are never logged (message text, media URLs, `aeskey` stay out of plugin logs); reply commands pass `chatId` / `msgId` / paths as hex-encoded arguments; each message has its own reply file; no shared `/tmp/reply.md`.
 - **Observability**: `wecom.status` / `wecom.changed` report connection + route + queue health; status bar switches to warning tone when failures are queued; `wecom.diagnostics` returns a redacted support snapshot.
+- **Command palette**: `WeCom Bridge: Show Status`, `WeCom Bridge: Reconnect`, and `WeCom Bridge: Retry Failed Messages`; clicking the status bar item runs Show Status.
 
 ---
 
@@ -304,7 +305,13 @@ Status bar item (`wecom`):
 - `WeCom offline` with danger tone when disconnected; tooltip shows `lastError` or `not connected`.
 - Hidden on plugin deactivate.
 
-### 5.4 Worker / panel requests (for automation and bots)
+### 5.4 Command palette
+
+- **WeCom Bridge: Show Status** — shows a desktop notification and returns a one-line status (connection, target, handled, failed queue). Clicking the status bar item runs this command.
+- **WeCom Bridge: Reconnect** — reconnects the long connection and refreshes the dispatcher terminal.
+- **WeCom Bridge: Retry Failed Messages** — runs the same failed-queue retry as the panel button.
+
+### 5.5 Worker / panel requests (for automation and bots)
 
 All requests are declared in `src/protocol.ts` and callable via the panel or `orca plugin dev request <target> <name> --data <json> --json`:
 
@@ -334,12 +341,12 @@ orca plugin dev request snowloong.wecom-bridge wecom.reply \
 
 If the streaming card is still active, `via` is `"stream"`; otherwise the worker sends a normal Markdown message via `wecom-cli` (`via: "wecom-cli"`).
 
-### 5.5 Status bar and notifications
+### 5.6 Status bar and notifications
 
 - Connection and failure health are shown in the **WeCom** status bar item; it updates on connect/auth/disconnect/error, after handoff, after retry and after reconnect.
 - Each successful handoff triggers a desktop notification `WeCom · <sender>` with the target label and a short excerpt (requires `notifications:show`).
 
-### 5.6 Clear, retry and recovery semantics
+### 5.7 Clear, retry and recovery semantics
 
 - **Clear** removes visible ledger rows and dispatched history, not the failed queue. If `failed queue > 0`, the retry button stays enabled; retrying after a clear re-adds retried message rows to the ledger.
 - **Retry** re-reads the original frame, re-downloads media, and re-dispatches. Messages that were already delivered but had media failures use the `[重试补发]` prefix. Entries whose original frame has no parseable content are removed and reported as `skipped`.
@@ -397,6 +404,7 @@ Repository layout:
 - `src/panel.tsx` — Orca sidebar panel UI.
 - `src/protocol.ts` — shared request/event typings.
 - `src/wecom-client.ts` — minimal built-in WeCom long-connection client (auth, heartbeat, reconnect, stream reply acks, media decrypt) with its own tests in `src/wecom-client.test.ts`.
+- `images/` — marketplace cover and screenshots (`cover.png`, `screenshot-panel.png`, `screenshot-targets.png`).
 - `src/worker.test.ts` / `src/panel.test.tsx` — tests run by `orca plugin test`.
 - `src/panel.check.ts` — panel check scenarios for `orca plugin check`.
 

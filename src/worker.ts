@@ -129,7 +129,7 @@ const MESSAGES_KEY = 'messages.v1'
 const MAX_MESSAGES = 50
 const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
-export const PLUGIN_VERSION = '0.13.0'
+export const PLUGIN_VERSION = '0.14.0'
 
 type RuntimeSettings = {
   dataDir: string
@@ -1747,7 +1747,15 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       recentDispatched: dispatched.slice(0, 10),
     })
   })
-  orca.panels.handle('wecom.retryFailed', async () => {
+  const retryFailedHandler = async (): Promise<{
+    ok: boolean
+    total: number
+    succeeded: number
+    failed: number
+    remaining: number
+    skipped?: number
+    error?: string
+  }> => {
     if (retryingFailed) {
       return sanitize({ ok: false, error: 'retry already in progress', total: 0, succeeded: 0, failed: 0, remaining: failedQueue.length })
     }
@@ -1855,7 +1863,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     bumpHealth()
     broadcastChanged()
     return sanitize({ ok: true, total: snapshot.length, succeeded, failed: stillFailed, skipped, remaining: failedQueue.length })
-  })
+  }
+  orca.panels.handle('wecom.retryFailed', retryFailedHandler)
   orca.panels.handle('wecom.clear', async () => {
     dispatched.length = 0
     messageLog.length = 0
@@ -1883,7 +1892,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }
     }
   })
-  orca.panels.handle('wecom.reconnect', async () => {
+  const reconnectHandler = async (): Promise<{ ok: boolean; error?: string }> => {
     if (reconnecting) return { ok: false, error: 'reconnect already in progress' }
     reconnecting = true
     try {
@@ -1906,6 +1915,24 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     } finally {
       reconnecting = false
     }
+  }
+  orca.panels.handle('wecom.reconnect', reconnectHandler)
+
+  orca.commands.register('wecom.status', () => {
+    const snapshot = statusSnapshot()
+    const summary = `WeCom ${snapshot.connected ? 'connected' : 'offline'} · target ${snapshot.targetLabel} · ${snapshot.handled} handed off · ${snapshot.failedCount} failed`
+    void orca.host.call('notifications.show', { title: 'WeCom Bridge', body: summary.slice(0, 200) }).catch(() => {})
+    return summary
+  })
+  orca.commands.register('wecom.reconnect', async () => {
+    const result = await reconnectHandler()
+    return result.ok ? 'WeCom 正在重连…' : `重连未执行: ${result.error ?? 'unknown'}`
+  })
+  orca.commands.register('wecom.retryFailed', async () => {
+    const result = await retryFailedHandler()
+    return result.ok
+      ? `重试完成：成功 ${result.succeeded}/${result.total}，失败 ${result.failed}，剩余 ${result.remaining}`
+      : `重试未执行: ${result.error ?? 'unknown'}`
   })
 
   await startClient(orca)

@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.13.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.14.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
 
@@ -42,6 +42,7 @@ Orca 目标（Bot / worker / agent）处理消息
 - **重试与恢复**：面板上的失败重试会重新下载媒体并重发失败消息（原本已经派发成功、仅媒体失败的会加 `[重试补发]` 前缀）；重连会重建长连接并刷新派发终端；重试/重连均有互斥保护。
 - **安全**：原始 WebSocket frame 不会进入插件日志（消息正文、媒体 URL、`aeskey` 均不落日志）；回复命令中的 `chatId` / `msgId` / 路径以十六进制编码传参；每条消息使用独立的回复文件，不再共用 `/tmp/reply.md`。
 - **可观测性**：`wecom.status` / `wecom.changed` 返回连接、路由、队列健康度；有失败消息排队时状态栏切换为 warning；`wecom.diagnostics` 返回脱敏的支持快照。
+- **命令面板**：`WeCom Bridge: Show Status`、`WeCom Bridge: Reconnect`、`WeCom Bridge: Retry Failed Messages`；点击状态栏项也会执行 Show Status。
 
 ---
 
@@ -304,7 +305,13 @@ worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析�
 - 离线：`WeCom offline`（danger 色），tooltip 显示 `lastError` 或 `not connected`。
 - 插件停用时隐藏。
 
-### 5.4 Worker / 面板请求（自动化与 Bot 集成）
+### 5.4 命令面板
+
+- **WeCom Bridge: Show Status** — 弹出状态通知并返回一行摘要（连接、目标、成功派发数、失败队列）。点击状态栏项也会执行该命令。
+- **WeCom Bridge: Reconnect** — 重连长连接并刷新派发终端。
+- **WeCom Bridge: Retry Failed Messages** — 与面板按钮相同的失败队列重试。
+
+### 5.5 Worker / 面板请求（自动化与 Bot 集成）
 
 所有请求定义在 `src/protocol.ts`，可通过面板或 `orca plugin dev request <目标> <名称> --data <json> --json` 调用：
 
@@ -334,12 +341,12 @@ orca plugin dev request snowloong.wecom-bridge wecom.reply \
 
 如果流式卡片仍活跃，返回 `via: "stream"`；否则通过 `wecom-cli` 发送普通 Markdown 消息（`via: "wecom-cli"`）。
 
-### 5.5 状态栏与通知
+### 5.6 状态栏与通知
 
 - **WeCom** 状态栏项展示连接与失败健康度；在认证/断开/错误、派发成功、重试后、重连后刷新。
 - 每次成功派发会弹桌面通知 `WeCom · <发送人>`，包含目标标签和消息摘要（需要 `notifications:show`）。
 
-### 5.6 清空、重试与恢复语义
+### 5.7 清空、重试与恢复语义
 
 - **清空**：移除可见消息账本和派发历史，不清失败队列。若 `failed queue > 0`，重试按钮仍可用；清空后重试成功会重新把消息行写回账本。
 - **重试**：重新读取原始帧、重新下载媒体并重发。原本已派发成功但媒体失败的记录会带 `[重试补发]` 前缀；原始帧无法解析出内容的消息会从队列移除并计入 `skipped`。
@@ -397,6 +404,7 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 - `src/panel.tsx` — Orca 侧边栏面板 UI。
 - `src/protocol.ts` — 面板/worker 共享请求与事件类型。
 - `src/wecom-client.ts` — 精简内置企业微信长连接客户端（认证、心跳、重连、流式回复回执、媒体解密），测试在 `src/wecom-client.test.ts`。
+- `images/` — 插件市场封面与截图（`cover.png`、`screenshot-panel.png`、`screenshot-targets.png`）。
 - `src/worker.test.ts` / `src/panel.test.tsx` — `orca plugin test` 测试。
 - `src/panel.check.ts` — `orca plugin check` 面板渲染场景。
 
