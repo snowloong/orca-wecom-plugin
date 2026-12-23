@@ -102,7 +102,8 @@
   .chat-row-time { margin-left: auto; font-size: 10.5px; color: var(--fg2); flex: none; }
   .chat-row-preview { font-size: 11px; color: var(--fg2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-row-meta { font-size: 10px; color: var(--fg2); margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; }
-  .chat-badge { font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); }
+  .chat-badge { font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); border: 0; cursor: pointer; line-height: 16px; }
+  .chat-clear-fail { margin-left: 4px; padding: 1px 6px; font-size: 9.5px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); background: transparent; color: var(--warn); border-radius: 999px; cursor: pointer; }
   .chat-view { border: 1px solid var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--fg) 2%, var(--bg)); overflow: hidden; display: flex; flex-direction: column; max-height: calc(100vh - 215px); }
   #msgList { overflow-y: auto; max-height: calc(100vh - 215px); padding-right: 2px; overscroll-behavior: contain; }
   .chat-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--card); }
@@ -517,7 +518,8 @@
       filterAll: '全部', filterDelivered: '已送达', filterFailed: '失败',
       searchPh: '搜索会话 / 发送人 / 消息内容', chatCount: '{n} 条消息', chatBack: '返回会话列表', chatDetailToggle: '详情', chatWaitingReply: '等待回复…', chatNoReply: '暂无回复记录', chatFailedNoReply: '处理失败，暂无回复',
       senderLabel: '发送人', wecomBotLabel: '企业微信机器人', roleLabel: '角色', thinkingLabel: '思考中', progressLabel: '流式进度', manualReplyTag: '手动回复',
-      replyPlaceholder: '手动回复：以企业微信机器人身份发送（自动加 [手动回复] 标记；Enter 发送，Shift+Enter 换行）', btnSendReply: '发送', replySent: '已发送', replySendFailed: '发送失败：{error}', replySending: '发送中…',
+      replyPlaceholder: '回复企业微信会话…（Enter 发送，Shift+Enter 换行）', btnSendReply: '发送',
+      clearFailed: '清除失败', clearFailedDone: '已清除 {n} 条失败状态', clearFailedFailed: '清除失败状态失败：{error}', replySent: '已发送', replySendFailed: '发送失败：{error}', replySending: '发送中…',
       replyActiveHint: '该会话有正在处理的消息，发送会结束当前流式卡片并以手动回复作为结果',
       attachmentLoading: '加载图片…', attachmentExpired: '附件已清理或不可用', attachmentSave: '保存', attachmentSaved: '附件已保存', openFile: '打开',
       openPathFailed: '打开失败：{error}', openLinkFailed: '打开链接失败：{error}',
@@ -582,7 +584,8 @@
       filterAll: 'All', filterDelivered: 'Delivered', filterFailed: 'Failed',
       searchPh: 'Search chats / sender / message content', chatCount: '{n} message(s)', chatBack: 'Back to conversations', chatDetailToggle: 'Details', chatWaitingReply: 'Waiting for reply…', chatNoReply: 'No reply recorded', chatFailedNoReply: 'Processing failed; no reply',
       senderLabel: 'Sender', wecomBotLabel: 'WeCom bot', roleLabel: 'Role', thinkingLabel: 'Thinking', progressLabel: 'Stream progress', manualReplyTag: 'Manual reply',
-      replyPlaceholder: 'Manual reply as the WeCom bot… (adds [Manual reply] prefix; Enter to send, Shift+Enter for newline)', btnSendReply: 'Send', replySent: 'Sent', replySendFailed: 'Send failed: {error}', replySending: 'Sending…',
+      replyPlaceholder: 'Reply to WeCom chat… (Enter to send, Shift+Enter for newline)', btnSendReply: 'Send',
+      clearFailed: 'Clear failed', clearFailedDone: 'Cleared {n} failed state(s)', clearFailedFailed: 'Failed to clear failed state: {error}', replySent: 'Sent', replySendFailed: 'Send failed: {error}', replySending: 'Sending…',
       replyActiveHint: 'A message is still processing; sending will finish the current streaming card with your manual reply',
       attachmentLoading: 'Loading image…', attachmentExpired: 'Attachment unavailable (expired or pruned)', attachmentSave: 'Save', attachmentSaved: 'Attachment saved', openFile: 'Open',
       openPathFailed: 'Failed to open: {error}', openLinkFailed: 'Failed to open link: {error}',
@@ -1129,9 +1132,8 @@
   function conversationPreview(conv) {
     var m = conv.latest || {};
     var reply = replyTextOf(m);
-    var isManual = m.msgtype === 'manual' || m.parts === 'manual' || m.manualReply === true;
     var text = reply
-      ? (isManual ? '[' + t('manualReplyTag') + '] ' + reply : t('replyPrefix') + reply)
+      ? t('replyPrefix') + reply
       : (m.progress ? t('thinkingLabel') + ' · ' + m.progress : summaryText(m.content || m.summary || ''));
     return String(text || '').replace(/\s+/g, ' ').trim();
   }
@@ -1173,7 +1175,9 @@
     return '<div class="chat-list">' + convs.map(function (conv) {
       var name = conversationName(conv);
       var preview = conversationPreview(conv);
-      var failed = conv.failed ? '<span class="chat-badge">' + esc(t('stateFailed')) + '</span>' : '';
+      var failed = conv.failed
+        ? '<button type="button" class="chat-badge" data-clear-failed-chat="' + esc(conv.id) + '" title="' + esc(t('clearFailed')) + '">' + esc(t('stateFailed')) + ' ×</button>'
+        : '';
       var bot = botInfoOf(conv.latest);
       var whereLabel = whereText((conv.latest || {}).where || '');
       var directSameId = (whereLabel === t('dm') || /^(dm|direct)/i.test(String((conv.latest || {}).where || ''))) && conv.id === String((conv.latest || {}).who || '');
@@ -1328,7 +1332,7 @@
         var senderFull = senderLabelOf(m.who);
         var target = targetText(m.target);
         var bot = botInfoOf(m);
-        var isManual = m.msgtype === 'manual' || m.parts === 'manual' || m.manualReply === true;
+        var isManual = m.msgtype === 'manual' || m.parts === 'manual';
         html += '<div class="chat-exchange">';
         if (!isManual) {
           html += '<div class="chat-msg in">' +
@@ -1337,24 +1341,24 @@
               '<div class="chat-msg-meta" title="' + esc(senderFull) + '"><span class="chat-meta-name">' + esc(sender) + '</span><span class="chat-meta-time">' + esc(formatClockTime(at)) + '</span></div>' +
               '<div class="chat-bubble in">' + renderRichText(content || '—') + '</div>' +
               renderAttachments(m) +
-              (m.state === 'failed' && m.note ? '<div class="chat-note fail">' + esc(noteText(m.note)) + '</div>' : '') +
+              (m.state === 'failed' ? '<div class="chat-note fail">' + (m.note ? esc(noteText(m.note)) + ' ' : '') + '<button type="button" class="chat-clear-fail" data-clear-failed-msg="' + esc(m.msgId) + '">' + esc(t('clearFailed')) + '</button></div>' : '') +
             '</div></div>';
         }
         var botKey = bot.name + '|' + target;
-        var showBotMeta = isManual || botKey !== lastBotKey;
+        var showBotMeta = botKey !== lastBotKey;
         lastBotKey = botKey;
         var botTime = m.replyAt || (m.progress ? m.updatedAt : 0);
         html += '<div class="chat-msg out">' +
           avatarHtml(bot.name, bot.avatarPath, 'bot', bot.name, '') +
           '<div class="chat-msg-col">';
         if (showBotMeta) {
-          html += '<div class="chat-msg-meta" title="' + esc(bot.name + (bot.id ? ' (' + bot.id + ')' : '') + ' · ' + (isManual ? t('manualReplyTag') : t('roleLabel') + ': ' + target)) + '">' +
+          html += '<div class="chat-msg-meta" title="' + esc(bot.name + (bot.id ? ' (' + bot.id + ')' : '') + ' · ' + t('roleLabel') + ': ' + target) + '">' +
             '<span class="chat-meta-name">' + esc(bot.name) + '</span>' +
-            (isManual ? '<span class="chat-manual-chip">' + esc(t('manualReplyTag')) + '</span>' : '<span class="chat-role-chip">' + esc(target) + '</span>') +
+            '<span class="chat-role-chip">' + esc(target) + '</span>' +
             (botTime ? '<span class="chat-meta-time">' + esc(formatClockTime(botTime)) + '</span>' : '') +
           '</div>';
         }
-        if (reply) html += '<div class="chat-bubble out' + (isManual ? ' manual' : '') + '">' + renderRichText(reply) + '</div>';
+        if (reply) html += '<div class="chat-bubble out">' + renderRichText(reply) + '</div>';
         else if (m.progress) html += '<div class="chat-progress-label">' + esc(t('thinkingLabel')) + ' ›</div><div class="chat-bubble progress">' + renderRichText(m.progress) + '</div>';
         else if (d && d.loading) html += '<div class="chat-bubble system">' + esc(t('detailLoading')) + '</div>';
         else if (d && d.error) html += '<div class="chat-bubble system fail">' + esc(t('detailLoadFailed', { error: d.error })) + '</div>';
@@ -1507,6 +1511,16 @@
       input.disabled = false;
       $('btnChatSend').disabled = false;
     }
+  }
+  function clearFailed(payload) {
+    req('wecom.messages.clearFailed', payload).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || t('operationFailed', { error: '' }));
+      state.hint = t('clearFailedDone', { n: res.cleared || 0 });
+      return refresh(false);
+    }).catch(function (e) {
+      state.hint = t('clearFailedFailed', { error: e && e.message ? e.message : String(e) });
+      renderMessages();
+    });
   }
   function sendChatReply() {
     var input = $('chatReplyInput');
@@ -1992,6 +2006,20 @@
   $('msgList').addEventListener('click', function (event) {
     var el = event.target;
     if (!el || !el.closest) return;
+    var clearChat = el.closest('[data-clear-failed-chat]');
+    if (clearChat) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearFailed({ chatId: clearChat.getAttribute('data-clear-failed-chat') });
+      return;
+    }
+    var clearMsg = el.closest('[data-clear-failed-msg]');
+    if (clearMsg) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearFailed({ msgId: clearMsg.getAttribute('data-clear-failed-msg') });
+      return;
+    }
     var saveBtn = el.closest('[data-att-save]');
     if (saveBtn) {
       event.preventDefault();

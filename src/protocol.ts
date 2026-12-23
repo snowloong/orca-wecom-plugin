@@ -210,6 +210,11 @@ declare module 'orca' {
     }
     /** Refresh cached chat names / bot names from wecom-cli aibot sessions (throttled) */
     'wecom.chats.refresh': { output: { ok: boolean } }
+    /** Clear failed state for one message or a whole chat (and drop matching failed-queue entries) */
+    'wecom.messages.clearFailed': {
+      input?: { msgId?: string; chatId?: string } | undefined
+      output: { ok: boolean; cleared?: number; error?: string }
+    }
     /** Send a reply from the panel into a WeCom chat (finishes active stream or falls back to wecom-cli) */
     'wecom.chat.send': {
       input?: { chatId?: string; content?: string } | undefined

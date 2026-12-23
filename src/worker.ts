@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.2'
+export const PLUGIN_VERSION = '0.17.3'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -3045,12 +3045,53 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     ])
     return sanitize({ ok: true })
   })
+  orca.panels.handle('wecom.messages.clearFailed', async (data: unknown) => {
+    const msgId = readStringField(data, 'msgId').trim()
+    const chatId = readStringField(data, 'chatId').trim()
+    if (!msgId && !chatId) return sanitize({ ok: false, error: tr('msgId 或 chatId 必填', 'msgId or chatId is required') })
+    let cleared = 0
+    for (const entry of messageLog) {
+      if (entry.state !== 'failed') continue
+      if (msgId && entry.msgId !== msgId) continue
+      if (chatId && entry.chatId !== chatId) continue
+      entry.state = 'delivered'
+      entry.note = tr('已手动清除失败状态', 'Failed state cleared manually')
+      delete entry.progress
+      entry.updatedAt = Date.now()
+      persistMessageEntry(entry)
+      cleared += 1
+    }
+    let removedFailed = 0
+    for (let i = failedQueue.length - 1; i >= 0; i -= 1) {
+      const item = failedQueue[i]
+      if (msgId && item.msgId !== msgId) continue
+      if (chatId && item.chatId !== chatId) continue
+      failedQueue.splice(i, 1)
+      removedFailed += 1
+    }
+    if (cleared || removedFailed) {
+      if (messageStore) {
+        try {
+          messageStore.replaceAll(sanitize(messageLog))
+        } catch (e) {
+          orcaRef?.log(`SQLite 保存失败: ${e instanceof Error ? e.message : String(e)}`)
+        }
+      }
+      if (removedFailed) {
+        await persistFailed()
+        status.failedCount = failedQueue.length
+        await updateStatusBar()
+        bumpHealth()
+      }
+      broadcastChanged()
+    }
+    return sanitize({ ok: true, cleared })
+  })
   orca.panels.handle('wecom.chat.send', async (data: unknown) => {
     const chatId = readStringField(data, 'chatId').trim()
     const content = readStringField(data, 'content').trim()
     if (!chatId || !content) return sanitize({ ok: false, error: tr('chatId 和 content 必填', 'chatId and content are required') })
-    const marker = tr('[手动回复]', '[Manual reply]')
-    const outgoing = `${marker}\n${content}`
+    const outgoing = content
     // 手动回复走普通文本消息，避免出现企业微信「内容由 AI 生成」卡片
     const activeStream = pickStreamForReply(chatId)
     if (activeStream) {
