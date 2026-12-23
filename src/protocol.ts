@@ -54,7 +54,68 @@ export type WecomMessageEntry = {
   target: string
   /** 来源 Bot 连接名（0.15.0 起） */
   connection?: string
+  connectionId?: string
   mediaErrors: string[]
+  /** 完整入站文本（0.17.0 起，截断保存；旧记录可能为空） */
+  content?: string
+  /** 最近一次回复正文（0.17.0 起；旧记录按需从 replies 文件回填） */
+  reply?: string
+  /** 回复记录时间（0.17.0 起） */
+  replyAt?: number
+  /** 入站附件（本地路径/错误信息） */
+  attachments?: WecomAttachmentSummary[]
+  /** 企业微信机器人脱敏 BotID */
+  botId?: string
+  /** 会话名称（单聊为对方姓名，群聊为群名） */
+  chatName?: string
+  chatType?: string
+  /** 企业微信机器人显示名（连接配置名，默认取企微名称） */
+  botName?: string
+  /** 企业微信机器人本地头像路径 */
+  botAvatar?: string
+  /** 流式卡片当前进度（思考中/等待回复） */
+  progress?: string
+}
+
+export type WecomAttachmentSummary = {
+  name: string
+  kind: string
+  path?: string
+  error?: string
+}
+
+export type WecomMessageAttachment = {
+  name: string
+  kind: string
+  size: number
+  mime: string
+  path?: string
+  error?: string
+}
+
+export type WecomMessageDetail = {
+  ok: boolean
+  msgId: string
+  content: string
+  reply: string
+  replyAt: number
+  attachments?: WecomMessageAttachment[]
+  chatName?: string
+  chatType?: string
+  botName?: string
+  botAvatar?: string
+  error?: string
+}
+
+export type WecomAttachmentData = {
+  ok: boolean
+  name: string
+  kind: string
+  size: number
+  mime: string
+  dataBase64?: string
+  tooLarge?: boolean
+  error?: string
 }
 
 export type WecomFailedEntry = {
@@ -91,6 +152,8 @@ export type WecomConnectionView = {
   lastError: string
   since: number
   handled: number
+  /** 本地头像路径（可为空，默认用姓名首字母） */
+  avatar?: string
 }
 
 export type WecomConfigView = {
@@ -133,6 +196,43 @@ declare module 'orca' {
     'wecom.dispatched': { output: { dispatched: WecomDispatched[] } }
     /** Inbound message ledger with processing state */
     'wecom.messages': { output: { messages: WecomMessageEntry[] } }
+    /** Full inbound text + reply result + attachments for one ledger entry (reads reply/inbox on demand) */
+    'wecom.message.detail': {
+      input?: { msgId?: string } | undefined
+      output: WecomMessageDetail
+    }
+    /** Read one inbox attachment for preview or saving (bounded to 16 MB) */
+    'wecom.attachment.get': {
+      input?: { msgId?: string; name?: string } | undefined
+      output: WecomAttachmentData
+    }
+    /** Refresh cached chat names / bot names from wecom-cli aibot sessions (throttled) */
+    'wecom.chats.refresh': { output: { ok: boolean } }
+    /** Send a reply from the panel into a WeCom chat (finishes active stream or falls back to wecom-cli) */
+    'wecom.chat.send': {
+      input?: { chatId?: string; content?: string } | undefined
+      output: { ok: boolean; via?: string; msgId?: string; error?: string }
+    }
+    /** Finish a message stream with reply content (or fall back to wecom-cli) — used by handoff targets */
+    'wecom.reply': {
+      input?: { chatId?: string; msgId?: string; content?: string } | undefined
+      output: { ok: boolean; via?: string; error?: string }
+    }
+    /** Open a local file/folder quickly: Orca editor when inside a workspace, otherwise the system default app */
+    'wecom.open.path': {
+      input?: { path?: string } | undefined
+      output: { ok: boolean; via?: string; error?: string }
+    }
+    /** Read a local avatar image (bounded to 4 MB) as a data URL */
+    'wecom.connection.avatar': {
+      input?: { id?: string; path?: string } | undefined
+      output: { ok: boolean; dataUrl?: string; error?: string }
+    }
+    /** Save an uploaded avatar image into <dataDir>/avatars and return its local path */
+    'wecom.connection.avatar.upload': {
+      input?: { dataBase64?: string; mime?: string } | undefined
+      output: { ok: boolean; path?: string; error?: string }
+    }
     /** Clear the visible message ledger + dispatched history (does not affect the target or the failed retry queue) */
     'wecom.clear': { output: { ok: boolean } }
     /** Reconnect the long connection and re-resolve the dispatcher terminal */

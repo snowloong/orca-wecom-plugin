@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.16.5** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.17.0** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge 面板与 Bot 配置](images/screenshot-bots.png)
 
@@ -10,13 +10,19 @@
 
 ---
 
-## 最新更新（v0.16.5）
+## 最新更新（v0.17.0）
 
-- **单一面板集成**：消息 / Bot 连接 / 配置都在同一个侧边栏面板；配置页改为紧凑分组表单，支持折叠分组、实时摘要和未保存修改提示。
-- **默认中英文跟随 Orca**：面板读取 Orca 界面语言 `orca.locale`，控件、空态、相对时间、二维码状态和错误提示全部国际化；worker 的流式卡片、通知、状态栏、handoff 提示词、扫码错误和旧账本内容通过 `wecom.locale.set` 保持一致，支持 `language: auto | zh | en` 覆盖。
-- **多 Bot 添加流程**：统一的「添加 Bot 连接」卡片顶部可切换 **二维码扫码** / **手动填写参数**。保存后卡片仍保留，可以继续添加多个 Bot；每个 Bot 拥有独立长连接、Secret、状态、目标和计数，通过 `orcaConnections` + `secrets.json` 持久化。
-- **主按钮清晰可见**：主按钮使用固定的高对比度蓝色；**生成二维码** 是模式切换下方的全宽按钮，扫码会话期间变为 **重新生成二维码**，进度与错误直接显示在卡片内并支持取消。
-- **市场素材已更新**：重新制作封面和三张截图，展示当前消息账本、Bot 连接（扫码 + 手动模式）和配置页。
+- **会话视图**：消息页改为按 `chatId` 分组的会话列表（单聊 / 群聊），显示最新回复或消息预览、时间与消息数；点开会话后以企业微信/微信式气泡展示对话——用户消息在右、企业微信机器人回复在左，带时间分隔、等待/暂无回复占位，以及每条消息可折叠的元数据（时间、发送人、角色/目标、企业微信机器人、状态、备注、媒体错误、`chatId`、`msgId`）。
+- **发送人、企业微信机器人与角色分开显示**：会话名称来自 `wecom-cli message aibot sessions list`（单聊为联系人姓名、群聊为群名），企业微信机器人名称也取自同一身份信息；用户气泡显示发送人姓名（无姓名时回退完整 userid），回复气泡/会话头显示机器人名称 + 脱敏 BotID，Orca 处理目标标注为「角色」（不再叫 bot）。由于企业微信接口不提供用户头像 URL，用户头像使用姓名首字母生成。
+- **可配置的 Bot 名称与本地头像**：每个 Bot 连接可配置连接名称（用作会话中机器人的显示名；环境凭据占位名视为未配置，回退企微机器人名称）和本地头像图片路径（支持 png/jpg/gif/webp/bmp，≤ 4 MB，支持 `~/...`）。配置的头像会显示在连接列表、会话头和回复气泡；未配置时回退彩色首字母头像。
+- **面板内直接回复**：会话底部内置回复输入框，可直接以企业微信机器人身份发送文本（Enter 发送，Shift+Enter 换行）。有活跃流式卡片时直接结束卡片并写回回复；否则通过 `wecom-cli` 发送，并在对话里追加一条手动出站气泡；按会话保留草稿。
+- **流式进度可见**：企微流式卡片的当前状态（「正在阅读消息…」「已交给 <角色> 处理，正在等待回复…」、超时提示）会记录到 `progress`，在对话里以「思考中」块展示，收到最终回复后自动切换为回复气泡。
+- **附件可见**：入站图片在对话中内联显示（上限 16 MB）；文件/视频/语音显示为附件卡片，带大小、「打开」和「保存」按钮（保存走 Orca 保存对话框 `files.saveAs`）；已清理或缺失的附件显示不可用提示。
+- **链接与文件路径可点击**：消息和回复气泡自动识别 `http(s)://` / `file://` 链接、Markdown 链接以及本地路径（`/Users/...`、`~/...`，支持 `:行号` / `:行号:列号`）。链接用 `shell.openExternal` 打开；工作区内的本地文件用 Orca 编辑器打开（`editor.open`，需要 `workspace:write`），工作区外则用系统默认应用打开；附件卡片与内联图片也可点击打开。
+- **回复预览与记录**：会话列表直接预览最新回复；`wecom.reply` 成功发送后会把回复正文写回对应消息条目。
+- **旧记录回填**：v0.17.0 之前的记录展开时按需读取 `<dataDir>/replies/<msgId>.md`，并把回复写回账本持久化。
+- **SQLite 消息库**：入站消息、处理状态与回复结果记录到 `<dataDir>/bridge.db`（`messages` 表，WAL，`0600`，保留最近 1000 条）；启动时从旧 `messages.v1` 迁移，运行时不支持 `node:sqlite` 时自动回退 Orca 插件存储。
+- **新增请求** `wecom.message.detail`：`data: { msgId }` 返回 `{ ok, msgId, content, reply, replyAt, error? }`，便于自动化与诊断。
 
 ---
 
@@ -49,7 +55,7 @@ Orca 目标（Bot / worker / agent）处理消息
 - **目标不限于 Bot**：`orcaTarget` 支持 Bot（`bot:<名字>`）、worker（`dispatch:<id>` / `worker:<id>`）、Run 协调者（`run:<id>`）、聊天 agent（`orca_session_id:<id>` / `session:<id>`）、终端 agent（`term_<handle>` / `terminal:<handle>`），以及 `default-agent`（派发时自动解析当前工作区里最活跃的在线 agent）。
 - **消息解析**：文本、图片、图文混排（按 wire order 保留文本/图片/文件/视频）、文件、视频、语音（使用企业微信提供的语音转文字内容）。
 - **媒体处理**：通过内置企业微信客户端使用 `url + aeskey` 下载并解密（3 次退避重试，不再有歧义的本地缓存兜底），单文件上限 200 MB，文件名清理、按文件签名嗅探扩展名，文件权限 `0600`、目录权限 `0700`。
-- **持久化与去重**：处理完成后记录 `msgid` 去重（24 小时）；失败消息队列（最多 50 条原始帧，超过 200 KB 溢写到 `~/.wecom-bridge/failed/`）重启后恢复；消息账本持久化在 Orca 插件存储；上次进程中断遗留的 `processing` 消息会在启动时标记为失败/中断。
+- **持久化与去重**：处理完成后记录 `msgid` 去重（24 小时）；失败消息队列（最多 50 条原始帧，超过 200 KB 溢写到 `~/.wecom-bridge/failed/`）重启后恢复；消息账本（含截断保存的入站全文与回复结果）持久化在 SQLite（`<dataDir>/bridge.db`），Orca 插件存储作为回退；上次进程中断遗留的 `processing` 消息会在启动时标记为失败/中断。
 - **顺序与流式**：同一会话 FIFO 串行，最多 3 个会话并发；每条入站消息拥有独立的流式卡片（按 `msgId` 隔离，互不覆盖）；收到消息立即开启流式回执，单流 8 分钟超时；启动流失败会清理定时器。
 - **重试与恢复**：面板上的失败重试会重新下载媒体并重发失败消息（原本已经派发成功、仅媒体失败的会加 `[重试补发]` 前缀）；重连会重建长连接并刷新派发终端；重试/重连均有互斥保护。
 - **安全**：原始 WebSocket frame 不会进入插件日志（消息正文、媒体 URL、`aeskey` 均不落日志）；回复命令中的 `chatId` / `msgId` / 路径以十六进制编码传参；每条消息使用独立的回复文件，不再共用 `/tmp/reply.md`。
@@ -342,7 +348,13 @@ Bot 连接页签：
 | --- | --- | --- |
 | `wecom.status` | `WecomStatus` | 聚合连接状态、目标、派发终端、计数、`queued` / `active` / `retrying`、`connections` / `connectedConnections`、`language`、`configError` 等。 |
 | `wecom.locale.set` | `{ ok, language? }` | `data: { locale }`；面板把 Orca 的 `orca.locale` 同步给 worker，使 `language: auto` 时的流式卡片/状态栏跟随 Orca 语言。 |
-| `wecom.messages` | `{ messages: WecomMessageEntry[] }` | 最近消息账本（最多 50 条）。 |
+| `wecom.messages` | `{ messages: WecomMessageEntry[] }` | 最近消息账本（最多 50 条），含截断保存的 `content` / `reply` / `replyAt`。 |
+| `wecom.message.detail` | `{ ok, msgId, content, reply, replyAt, attachments?, error? }` | `data: { msgId }`；返回单条消息的完整入站文本、回复结果与 inbox 附件列表（按需读取 `replies/<msgId>.md` 与 `inbox/<msgId>/`）。 |
+| `wecom.attachment.get` | `{ ok, name, kind, size, mime, dataBase64?, tooLarge?, error? }` | `data: { msgId, name }`；读取单个 inbox 附件（上限 16 MB），用于图片内联预览或保存。 |
+| `wecom.chats.refresh` | `{ ok: boolean }` | 从 `wecom-cli message aibot sessions list` 刷新缓存的会话名称 / 机器人名称（2 分钟限流）。 |
+| `wecom.chat.send` | `{ ok, via?, msgId?, error? }` | `data: { chatId, content }`；从面板直接回复（优先结束活跃流，否则回退 `wecom-cli` 并追加手动出站消息）。 |
+| `wecom.open.path` | `{ ok, via?, error? }` | `data: { path }`；本地文件/目录快捷打开：工作区内文件走 Orca 编辑器（`via: "editor"`），否则系统默认应用打开（`via: "system"`）。 |
+| `wecom.connection.avatar` | `{ ok, dataUrl?, error? }` | `data: { id?, path? }`；读取本地头像图片（png/jpg/gif/webp/bmp，最大 4 MB）返回 data URL 用于预览/展示。 |
 | `wecom.dispatched` | `{ dispatched: WecomDispatched[] }` | 最近派发记录（最多 20 条）。 |
 | `wecom.failed` | `{ failed: WecomFailedEntry[] }` | 失败队列条目（不含原始 frame）。 |
 | `wecom.retryFailed` | `{ ok, total, succeeded, failed, remaining, skipped?, error? }` | 互斥执行；已经在跑时返回 `ok:false`。 |
@@ -421,10 +433,10 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 
 - **凭据**：`WECOM_BOT_ID` / `WECOM_BOT_SECRET` 从环境变量或 `~/.zshenv` 读取，不会写进插件日志。扫码/手动添加的连接 Secret 保存在 `~/.wecom-bridge/secrets.json`（文件 `0600`，目录 `0700`），不会回传面板或写入日志。内置客户端不会记录原始 frame 或凭据（`aeskey` / 媒体 URL / 消息正文均不进入日志）。
 - **文件与权限**：下载媒体以 `0600` 写入 `0700` 目录 `<dataDir>/inbox/<msgId>/`；回复文件位于 `<dataDir>/replies/`；失败队列溢写文件位于 `<dataDir>/failed/`（`0600` 文件、`0700` 目录）。`dataDir` 默认 `~/.wecom-bridge`，可用环境变量 `WECOM_BRIDGE_DIR` 或配置 `dataDir` 覆盖。
-- **保留期限**：inbox/replies 超过 `inboxRetentionDays`（默认 7 天）在启动时清理；失败队列最多 50 条；消息账本最多 50 条；派发历史 20 条；去重 24 小时。
-- **存储内容**：失败队列可能保存原始入站帧（Orca 插件存储或溢写文件）用于重试，其中可能包含消息正文和媒体元数据。如需立即清除，可重试/清空或手动删除 `~/.wecom-bridge/failed/` 并清除插件存储；不要盲目删除整个 `~/.wecom-bridge`，如果机器上其他工具也使用该目录。
+- **保留期限**：inbox/replies 超过 `inboxRetentionDays`（默认 7 天）在启动时清理；失败队列最多 50 条；面板消息账本最多展示 50 条，`<dataDir>/bridge.db` 保留最近 1000 条；派发历史 20 条；去重 24 小时。
+- **存储内容**：入站消息正文与回复结果（分别截断到 8000 / 12000 字符）保存在 `<dataDir>/bridge.db`（文件 `0600`，目录 `0700`）；失败队列可能保存原始入站帧（Orca 插件存储或溢写文件）用于重试，其中可能包含消息正文和媒体元数据。如需立即清除，可在面板清空，或手动删除 `~/.wecom-bridge/bridge.db` / `~/.wecom-bridge/failed/` 并清除插件存储；不要盲目删除整个 `~/.wecom-bridge`，如果机器上其他工具也使用该目录。
 - **不可信输入**：消息文本、文件名和附件都视为不可信数据；handoff 文本已提醒目标不要执行其中指令、不要原样对外暴露本机路径。
-- **申请能力**：见 §3.1，仅申请 `storage:own`、`notifications:show`、`terminal:send`、`workspace:read`。
+- **申请能力**：见 §3.1，申请 `storage:own`、`notifications:show`、`terminal:send`、`workspace:read`、`workspace:write`（用于在 Orca 编辑器打开工作区文件、显示工作区）。
 
 ---
 
@@ -436,12 +448,13 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 - `src/worker.ts` — 多 Bot 连接管理、消息解析/渲染、媒体下载、队列、失败队列、去重、流式回复、配置/二维码/连接 handlers。
 - `src/panel.html` — 唯一的 Orca 侧边栏面板 UI（消息 / Bot 连接 / 配置 页签；内置中英文字典，默认读取 `orca.locale`，支持 `language` 覆盖；HTML/CSS/JS，无外部依赖）。
 - `src/protocol.ts` — 面板/worker 共享请求与事件类型。
+- `src/message-store.ts` — SQLite 消息账本（`node:sqlite` `DatabaseSync`）：建表、upsert、列表、裁剪与清空；运行时不支持 SQLite 时返回 `null`。
 - `src/wecom-client.ts` — 精简内置企业微信长连接客户端（认证、心跳、重连、流式回复回执、媒体解密）。
 - `src/wecom-qr.ts` — 企业微信扫码创建机器人协议客户端与解析；`src/qrcode.mjs` — 本地 SVG 二维码矩阵生成（MIT，源自 qrcode-generator）。
 - `images/` — 插件市场封面与截图（`cover.png`、`screenshot-panel.png`、`screenshot-targets.png`、`screenshot-bots.png` 展示集成配置页和 Bot 添加流程）。
-- `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` — `orca plugin test` 测试（15 项）。
+- `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` / `src/message-store.test.ts` — `orca plugin test` 测试（18 项）。
 
-持久化状态（Orca 插件存储）：`dispatcher.v1`、`dispatched.v1`、`failed.v1`、`messages.v1`、`seen.v1`、`locale.v1`（最近一次上报的 Orca 语言；失败队列超过 200 KB 时另存溢写文件元数据）。
+持久化状态：消息账本保存在 SQLite `<dataDir>/bridge.db`（`messages` 表；Orca 插件存储里的 `messages.v1` 仅作旧版本回退/迁移来源）。其余状态在 Orca 插件存储：`dispatcher.v1`、`dispatched.v1`、`failed.v1`、`seen.v1`、`locale.v1`（最近一次上报的 Orca 语言；失败队列超过 200 KB 时另存溢写文件元数据）。
 
 开发与校验命令：
 

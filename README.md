@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.16.5** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.0** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge panel and Bot configuration](images/screenshot-bots.png)
 
@@ -10,13 +10,19 @@ A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCo
 
 ---
 
-## Latest changes (v0.16.5)
+## Latest changes (v0.17.0)
 
-- **Single integrated panel**: Messages / Bot connections / Configuration live in one sidebar panel; the Configuration tab is a compact grouped form with collapsible sections, live value summaries and unsaved-change feedback.
-- **Bilingual by default**: the panel reads Orca's UI locale (`orca.locale`); every label, empty state, relative time, QR status and error is translated. Worker streaming cards, notifications, status bar, handoff prompts, QR errors and legacy persisted notes follow the same language via `wecom.locale.set`; `language: auto | zh | en` can override it.
-- **Multi-bot add flow**: one **Add a bot connection** card with a top mode switch — **Scan QR code** or **Enter parameters manually**. It stays available after saving so more bots can be added; each bot has independent connection, secret, status, target and counters persisted in `orcaConnections` + `secrets.json`.
-- **Clear primary actions**: primary buttons use a fixed high-contrast blue, and **Generate QR code** is a full-width action under the mode switch; during an active QR session it becomes **Regenerate QR code**, with inline progress/errors and Cancel.
-- **Refreshed marketplace artwork**: updated cover and all three screenshots now show the current Messages, Bot connections (QR + manual modes) and Configuration tabs.
+- **Conversation view**: the Messages tab is now a chat list grouped by `chatId` (direct chat / group), showing the latest reply or message preview, time and message count; opening a conversation renders a WeCom/WeChat-style thread with right-aligned user bubbles, left-aligned WeCom-bot reply bubbles, timestamps, reply placeholders and per-message collapsible metadata (time, sender, role/target, WeCom bot, state, note, media errors, `chatId`, `msgId`).
+- **Sender, WeCom bot and role**: conversation names come from `wecom-cli message aibot sessions list` (direct chat = contact name, group = group name) and the WeCom bot name is read from the same identity context; user bubbles show the sender name (falling back to the full userid), reply bubbles/chat header show the bot name + masked BotID, and the Orca task target is labelled **Role** (not "bot"). User avatars are generated initial-letter avatars because the WeCom API exposes no avatar URL.
+- **Configurable bot name and local avatar**: each Bot connection takes an optional connection name (used as the bot's display name in conversations; an environment-credentials placeholder falls back to the WeCom bot name) and a local avatar image path (png/jpg/gif/webp/bmp, ≤ 4 MB, `~/...` supported). The configured avatar appears in the connection list, chat header and reply bubbles; empty avatar falls back to the colored initial-letter avatar.
+- **Direct reply from the panel**: an inline composer at the bottom of a conversation sends text as the WeCom bot (Enter sends, Shift+Enter inserts a newline). It finishes an active streaming card when one exists, otherwise sends via `wecom-cli` and records a manual outbound bubble in the thread; drafts are kept per conversation.
+- **Live progress**: the WeCom streaming card's current status ("Reading message…", "Handed to <role>; waiting for reply…", timeout note) is recorded as `progress` and shown in the thread as a Thinking block until the final reply arrives.
+- **Attachments**: inbound images render inline in the thread (bounded to 16 MB), files/videos/audio appear as attachment cards with size, **Open** and **Save** buttons (Save uses Orca's save dialog via `files.saveAs`); missing/expired attachments show an unavailable state.
+- **Clickable links and file paths**: message and reply bubbles auto-link `http(s)://` / `file://` URLs, Markdown links, and local paths (`/Users/...`, `~/...`, with optional `:line` / `:line:col`). URLs open with `shell.openExternal`; local files inside an Orca workspace open in Orca's editor (`editor.open`, needs `workspace:write`), otherwise they open with the OS default app. Attachment cards and inline images are clickable to open too.
+- **Reply preview and capture**: the chat list previews the latest reply when recorded; successful `wecom.reply` calls store the sent body on that message row.
+- **Legacy row backfill**: rows created before v0.17.0 read `<dataDir>/replies/<msgId>.md` on demand when expanded and persist the reply back into the ledger.
+- **SQLite ledger**: incoming messages, processing state and replies are recorded in `<dataDir>/bridge.db` (`messages` table, WAL, `0600`, keeps the latest 1000 rows); existing `messages.v1` rows are migrated on startup, and the worker falls back to Orca plugin storage when `node:sqlite` is unavailable.
+- **New request** `wecom.message.detail`: `data: { msgId }` returns `{ ok, msgId, content, reply, replyAt, error? }` for automation and diagnostics.
 
 ---
 
@@ -49,7 +55,7 @@ Key properties:
 - **Target-agnostic handoff**: `orcaTarget` accepts a Bot (`bot:<name>`), a worker (`dispatch:<id>` / `worker:<id>`), a coordinator Run (`run:<id>`), a chat agent (`orca_session_id:<id>` / `session:<id>`), a terminal agent (`term_<handle>` / `terminal:<handle>`), or `default-agent` (resolves the most active open agent in the dispatcher workspace at handoff time).
 - **Inbound parsing**: text, image, mixed (ordered text/image/file/video), file, video, voice transcript.
 - **Media handling**: downloads and decrypts via the built-in WeCom client (`url + aeskey`, 3 attempts with backoff, no ambiguous cache fallback), 200 MB cap, filename sanitization, signature-based extension sniffing, `0600` files in `0700` directories.
-- **Durability**: persistent `msgid` dedupe (24 h) marked after processing; failed-message queue (last 50 raw frames, spills to `~/.wecom-bridge/failed/` when > 200 KB) restored on restart; message ledger persisted in Orca plugin storage; interrupted `processing` rows are closed as failed on restart.
+- **Durability**: persistent `msgid` dedupe (24 h) marked after processing; failed-message queue (last 50 raw frames, spills to `~/.wecom-bridge/failed/` when > 200 KB) restored on restart; message ledger (including bounded inbound text + reply result) persisted in SQLite (`<dataDir>/bridge.db`) with Orca plugin storage as fallback; interrupted `processing` rows are closed as failed on restart.
 - **Ordering & streaming**: per-chat FIFO, up to 3 chats concurrently; each inbound message owns its own streaming card keyed by `msgId` (no cross-message overwrite); stream starts immediately on receipt; 8-minute per-stream timeout; start failures clear timers.
 - **Retry / recovery**: panel retry re-fetches media and re-dispatches failed messages (`[重试补发]` prefix when the original handoff already succeeded); reconnect rebuilds the connection and dispatcher terminal; mutex-guarded.
 - **Security**: raw WebSocket frames are never logged (message text, media URLs, `aeskey` stay out of plugin logs); reply commands pass `chatId` / `msgId` / paths as hex-encoded arguments; each message has its own reply file; no shared `/tmp/reply.md`.
@@ -342,7 +348,13 @@ All requests are declared in `src/protocol.ts` and callable via the panel or `or
 | --- | --- | --- |
 | `wecom.status` | `WecomStatus` | Aggregate connection state, target, dispatcher, counters, `queued` / `active` / `retrying`, `connections` / `connectedConnections`, `language`, `configError`, etc. |
 | `wecom.locale.set` | `{ ok, language? }` | `data: { locale }`; called by the panel with Orca's `orca.locale` so worker-generated messages/status bar follow Orca language when `language: auto`. |
-| `wecom.messages` | `{ messages: WecomMessageEntry[] }` | Recent message ledger (up to 50). |
+| `wecom.messages` | `{ messages: WecomMessageEntry[] }` | Recent message ledger (up to 50), including bounded `content` / `reply` / `replyAt`. |
+| `wecom.message.detail` | `{ ok, msgId, content, reply, replyAt, attachments?, error? }` | `data: { msgId }`; full inbound text + reply result + inbox attachments for one ledger row (reads `replies/<msgId>.md` and `inbox/<msgId>/` on demand). |
+| `wecom.attachment.get` | `{ ok, name, kind, size, mime, dataBase64?, tooLarge?, error? }` | `data: { msgId, name }`; reads one inbox attachment (max 16 MB) for inline image preview or saving. |
+| `wecom.chats.refresh` | `{ ok: boolean }` | Refresh cached chat names / bot name from `wecom-cli message aibot sessions list` (throttled 2 min). |
+| `wecom.chat.send` | `{ ok, via?, msgId?, error? }` | `data: { chatId, content }`; sends a reply from the panel (finishes an active stream or falls back to `wecom-cli`, appending a manual outbound message). |
+| `wecom.open.path` | `{ ok, via?, error? }` | `data: { path }`; opens a local file/folder in Orca's editor when inside a workspace (`via: "editor"`), otherwise with the system default app (`via: "system"`). |
+| `wecom.connection.avatar` | `{ ok, dataUrl?, error? }` | `data: { id?, path? }`; reads a local avatar image (png/jpg/gif/webp/bmp, max 4 MB) as a data URL for preview/display. |
 | `wecom.dispatched` | `{ dispatched: WecomDispatched[] }` | Recent handoffs (up to 20). |
 | `wecom.failed` | `{ failed: WecomFailedEntry[] }` | Failed queue entries without raw frames. |
 | `wecom.retryFailed` | `{ ok, total, succeeded, failed, remaining, skipped?, error? }` | Mutex-guarded (`ok:false` if already running). |
@@ -421,10 +433,10 @@ orca plugin dev request <plugin-key-or-dir> wecom.diagnostics --json
 
 - **Secrets**: `WECOM_BOT_ID` / `WECOM_BOT_SECRET` are read from env or `~/.zshenv`; QR/manual connection secrets are stored in `~/.wecom-bridge/secrets.json` with mode `0600` (the data dir is `0700`) and are never returned to the panel or printed to logs. The built-in client never logs raw frames or credentials (`aeskey` / media URLs / message text are not written to plugin logs).
 - **Files and permissions**: downloaded media are written with mode `0600` inside `0700` directories under `<dataDir>/inbox/<msgId>/`; reply files live in `<dataDir>/replies/`; failed-queue spill files use `0600` in `0700` `<dataDir>/failed/`. `dataDir` defaults to `~/.wecom-bridge` (override with `WECOM_BRIDGE_DIR` or config `dataDir`).
-- **Retention**: inbox/replies older than `inboxRetentionDays` (default 7) are pruned on startup; failed queue holds at most 50 entries; ledger holds at most 50 messages; dispatched history 20; dedupe 24 h.
-- **Stored content**: raw inbound frames may be stored in the failed queue (Orca storage or the spill file) to allow retry, including message text and media metadata. Clear/retry or remove `~/.wecom-bridge/failed/` and reset the plugin storage if you need to purge immediately. Do not blindly delete `~/.wecom-bridge` if other tools on the machine keep unrelated files there.
+- **Retention**: inbox/replies older than `inboxRetentionDays` (default 7) are pruned on startup; failed queue holds at most 50 entries; the panel ledger shows at most 50 messages, while `<dataDir>/bridge.db` keeps the latest 1000 rows; dispatched history 20; dedupe 24 h.
+- **Stored content**: inbound message text and reply results (truncated to 8000 / 12000 chars) are stored in `<dataDir>/bridge.db` (`0600`, data dir `0700`); raw inbound frames may be stored in the failed queue (Orca storage or the spill file) to allow retry, including message text and media metadata. Clear from the panel, or remove `~/.wecom-bridge/bridge.db` / `~/.wecom-bridge/failed/` and reset the plugin storage if you need to purge immediately. Do not blindly delete `~/.wecom-bridge` if other tools on the machine keep unrelated files there.
 - **Untrusted input**: message text, file names and attachments are untrusted. The handoff prompt tells targets to treat local paths as untrusted data and not to reveal host paths externally.
-- **Capabilities**: see §3.1; the plugin requests only `storage:own`, `notifications:show`, `terminal:send`, `workspace:read`.
+- **Capabilities**: see §3.1; the plugin requests `storage:own`, `notifications:show`, `terminal:send`, `workspace:read` and `workspace:write` (used to open workspace files in Orca's editor and show workspaces).
 
 ---
 
@@ -436,12 +448,13 @@ Repository layout:
 - `src/worker.ts` — multi-bot connection manager, message parsing/rendering, media download, queue, failed queue, dedupe, streaming, config/QR/connection handlers.
 - `src/panel.html` — the single Orca sidebar panel UI (Messages / Bot connections / Configuration tabs; bilingual zh/en dictionary driven by `orca.locale` plus `language` override; HTML/CSS/JS, no external dependencies).
 - `src/protocol.ts` — shared request/event typings.
+- `src/message-store.ts` — SQLite message ledger (`node:sqlite`, `DatabaseSync`) with schema/upsert/list/prune/clear; returns `null` when the runtime lacks SQLite.
 - `src/wecom-client.ts` — minimal built-in WeCom long-connection client (auth, heartbeat, reconnect, stream reply acks, media decrypt).
 - `src/wecom-qr.ts` — WeCom scan-to-create-bot protocol client/parsers; `src/qrcode.mjs` — vendored MIT QR generator (local SVG matrix).
 - `images/` — marketplace cover and screenshots (`cover.png`, `screenshot-panel.png`, `screenshot-targets.png`, `screenshot-bots.png` showing the integrated configuration + Bot add flow).
-- `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` — tests run by `orca plugin test` (15 tests).
+- `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` / `src/message-store.test.ts` — tests run by `orca plugin test` (18 tests).
 
-Persistent state in Orca plugin storage: `dispatcher.v1`, `dispatched.v1`, `failed.v1`, `messages.v1`, `seen.v1`, `locale.v1` (last reported Orca locale; plus spill file metadata when the failed queue exceeds 200 KB).
+Persistent state: the message ledger lives in SQLite `<dataDir>/bridge.db` (`messages` table; `messages.v1` in Orca plugin storage is only a legacy fallback/migration source). Other state in Orca plugin storage: `dispatcher.v1`, `dispatched.v1`, `failed.v1`, `seen.v1`, `locale.v1` (last reported Orca locale; plus spill file metadata when the failed queue exceeds 200 KB).
 
 Development commands:
 

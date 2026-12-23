@@ -7,13 +7,14 @@
 //   本 worker 不碰回复内容，不做自己的会话，不做消息面板（那些 Orca 原生就有）。
 import type { OrcaWorkerApi } from 'orca/worker'
 import { spawn } from 'node:child_process'
-import { chmod, mkdir, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import { WecomWsClient, generateReqId } from './wecom-client'
 import { qrToSvg } from './qrcode.mjs'
 import { QR_POLL_INTERVAL_MS, QR_TTL_MS, pollQrCode, requestQrCode } from './wecom-qr'
+import { MessageStore, type StoredAttachment, type StoredMessage, type StoredMessageState } from './message-store'
 
 type WecomFrame = {
   body?: {
@@ -77,26 +78,8 @@ type FailedMessage = {
   dispatched: boolean
 }
 
-type MessageState = 'processing' | 'delivered' | 'failed' | 'retried'
-type MessageEntry = {
-  id: string
-  msgId: string
-  at: number
-  updatedAt: number
-  chatId: string
-  where: string
-  who: string
-  msgtype: string
-  summary: string
-  parts: string
-  state: MessageState
-  note: string
-  /** 派发目标显示名 */
-  target: string
-  /** 来源连接名（多 Bot 时显示） */
-  connection?: string
-  mediaErrors: string[]
-}
+type MessageState = StoredMessageState
+type MessageEntry = StoredMessage
 
 type WecomClient = {
   connect(): void
@@ -113,6 +96,8 @@ export type ConnectionConfig = {
   target: string
   enabled: boolean
   source?: 'env'
+  /** 本地头像图片路径（可选，默认用姓名首字母头像） */
+  avatar?: string
 }
 
 type ConnectionRuntime = {
@@ -168,12 +153,37 @@ const LOG_KEY = 'dispatched.v1'
 const FAILED_KEY = 'failed.v1'
 const MAX_FAILED = 50
 const MESSAGES_KEY = 'messages.v1'
-const MAX_MESSAGES = 50
+const MAX_MESSAGES = 200
+/** 消息账本里保留的入站/回复全文上限，避免单个条目撑大 persisted storage */
+const MAX_MESSAGE_TEXT_CHARS = 8000
+const MAX_REPLY_TEXT_CHARS = 12000
+const MAX_REPLY_FILE_BYTES = 256 * 1024
+const MAX_ATTACHMENT_INLINE_BYTES = 16 * 1024 * 1024
+const MAX_AVATAR_BYTES = 4 * 1024 * 1024
+const AVATAR_MIME: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
+}
+const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'])
+const VIDEO_EXTS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v'])
+const AUDIO_EXTS = new Set(['.mp3', '.wav', '.m4a', '.amr', '.silk', '.ogg'])
+const MIME_BY_EXT: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.bmp': 'image/bmp', '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.amr': 'audio/amr', '.ogg': 'audio/ogg',
+  '.pdf': 'application/pdf', '.txt': 'text/plain', '.csv': 'text/csv', '.json': 'application/json',
+  '.zip': 'application/zip', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+}
 const SEEN_KEY = 'seen.v1'
 const SEEN_TTL_MS = 24 * 60 * 60 * 1000
 const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
-export const PLUGIN_VERSION = '0.16.5'
+const CHAT_NAMES_KEY = 'chatNames.v1'
+const BOT_NAMES_KEY = 'botNames.v1'
+export const PLUGIN_VERSION = '0.17.0'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -467,8 +477,9 @@ function normalizeConnectionConfig(entry: unknown, fallbackName = tr('企微 Bot
   const target = typeof record.target === 'string' && record.target.trim() ? record.target.trim() : cfg.target || 'default-agent'
   const enabled = record.enabled !== false
   const source = record.source === 'env' ? 'env' : undefined
+  const avatar = typeof record.avatar === 'string' ? record.avatar.trim() : ''
   if (!botId && source !== 'env') return null
-  return { id, name, botId, target, enabled, ...(source ? { source } : {}) }
+  return { id, name, botId, target, enabled, ...(source ? { source } : {}), ...(avatar ? { avatar } : {}) }
 }
 
 /** Apply config.json (or a raw config object) to in-memory cfg/settings/dirs. Returns whether orcaWorktree was set. */
@@ -552,6 +563,7 @@ function connectionViews(): Record<string, unknown>[] {
     lastError: runtime.lastError,
     since: runtime.since,
     handled: runtime.handled,
+    avatar: runtime.config.avatar || '',
   }))
 }
 
@@ -563,6 +575,7 @@ function persistedConnections(): Record<string, unknown>[] {
     target: runtime.config.target,
     enabled: runtime.config.enabled,
     ...(runtime.config.source ? { source: runtime.config.source } : {}),
+    ...(runtime.config.avatar ? { avatar: runtime.config.avatar } : {}),
   }))
 }
 
@@ -884,6 +897,14 @@ const status = {
 const dispatched: Dispatched[] = []
 const failedQueue: FailedMessage[] = []
 const messageLog: MessageEntry[] = []
+/** SQLite 消息库：启动时打开，失败/不支持时回退 Orca storage 的 messages.v1 */
+let messageStore: MessageStore | null = null
+/** 会话名称缓存：chatId -> { name, type }（来自 wecom-cli aibot sessions list） */
+const chatNames = new Map<string, { name: string; type: string }>()
+/** 企业微信机器人名称缓存：botId -> name */
+const botNames = new Map<string, string>()
+let lastChatNameRefreshAt = 0
+let refreshingChatNames = false
 const seenMsgIds = new Map<string, number>()
 const inflightMsgIds = new Set<string>()
 let seenPersistTimer: ReturnType<typeof setTimeout> | undefined
@@ -939,23 +960,271 @@ function broadcastChanged(): void {
   orcaRef?.panels.post('wecom.changed', {
     status: sanitize(statusSnapshot()),
     dispatched: sanitize(dispatched),
-    messages: sanitize(messageLog),
+    messages: sanitize(decoratedMessages()),
+  })
+}
+
+/** 解析 `wecom-cli message aibot sessions list` 输出：会话名称（单聊姓名/群名）与机器人名称 */
+export function parseChatSessionsOutput(output: string): {
+  chats: { chatId: string; name: string; type: string }[]
+  bot?: { id: string; name: string }
+} {
+  const chats: { chatId: string; name: string; type: string }[] = []
+  let bot: { id: string; name: string } | undefined
+  let json: unknown
+  try {
+    json = JSON.parse(String(output ?? ''))
+  } catch {
+    return { chats }
+  }
+  const record = json && typeof json === 'object' ? (json as Record<string, unknown>) : null
+  const sessions = Array.isArray(record?.sessions) ? (record.sessions as Record<string, unknown>[]) : []
+  for (const session of sessions) {
+    if (!session || typeof session !== 'object') continue
+    const chatId = typeof session.chat_id === 'string' ? session.chat_id.trim() : ''
+    const name = typeof session.chat_name === 'string' ? session.chat_name.trim() : ''
+    if (!chatId || !name) continue
+    chats.push({ chatId, name, type: typeof session.chat_type === 'string' ? session.chat_type : '' })
+  }
+  const identity = typeof record?.extra_identity_context === 'string' ? record.extra_identity_context : ''
+  if (identity) {
+    const match = identity.match(/机器人身份[：:][\s\S]*?名字[：:]\s*([^\n<]+)[\s\S]*?ID[：:]\s*([A-Za-z0-9_-]+)/)
+    if (match) bot = { name: match[1].trim(), id: match[2].trim() }
+  }
+  return { chats, ...(bot ? { bot } : {}) }
+}
+
+function connectionForMessage(entry: { connectionId?: string; connection?: string }): ConnectionRuntime | undefined {
+  if (entry.connectionId) {
+    const byId = connections.find((c) => c.config.id === entry.connectionId)
+    if (byId) return byId
+  }
+  const name = entry.connection || ''
+  return connections.find((c) => c.config.name === name)
+}
+
+function isPlaceholderConnectionName(name: string, source?: string): boolean {
+  const raw = String(name || '').trim()
+  if (!raw) return true
+  const placeholders = ['环境凭据', 'Environment credentials', 'Env credentials', '企微 Bot', 'WeCom Bot']
+  if (placeholders.includes(raw)) return true
+  if (source === 'env' && (raw === '环境凭据' || raw.startsWith('Environment credentials') || raw.startsWith('Env credentials'))) return true
+  return false
+}
+
+/** 机器人显示名：连接配置名优先；环境凭据占位名视为未配置，回退到企微返回的机器人名称 */
+function botNameForEntry(entry: { connectionId?: string; connection?: string }): string {
+  const found = connectionForMessage(entry)
+  const configured = found && !isPlaceholderConnectionName(found.config.name, found.config.source) ? found.config.name : ''
+  const botId = found?.config.botId || ''
+  const wecomName = botId ? botNames.get(botId) || '' : ''
+  return configured || wecomName
+}
+
+function botAvatarForEntry(entry: { connectionId?: string; connection?: string }): string {
+  const found = connectionForMessage(entry)
+  return found?.config.avatar || ''
+}
+
+function decorateMessage(entry: MessageEntry): MessageEntry {
+  const chat = chatNames.get(entry.chatId)
+  const botName = botNameForEntry(entry)
+  const botAvatar = botAvatarForEntry(entry)
+  if (!chat && !botName && !botAvatar) return entry
+  return {
+    ...entry,
+    ...(chat ? { chatName: chat.name, chatType: chat.type } : {}),
+    ...(botName ? { botName } : {}),
+    ...(botAvatar ? { botAvatar } : {}),
+  }
+}
+
+function decoratedMessages(): MessageEntry[] {
+  return messageLog.map(decorateMessage)
+}
+
+function persistChatProfiles(): void {
+  if (!orcaRef) return
+  const chats = [...chatNames.entries()].map(([chatId, value]) => ({ chatId, name: value.name, type: value.type }))
+  const bots = Object.fromEntries(botNames)
+  void orcaRef.storage.set(CHAT_NAMES_KEY, sanitize(chats)).catch(() => {})
+  void orcaRef.storage.set(BOT_NAMES_KEY, sanitize(bots)).catch(() => {})
+}
+
+/** 从 wecom-cli 拉取最近会话名称（单聊为对方姓名，群聊为群名）与机器人名称；限流 2 分钟 */
+async function refreshChatNames(force = false): Promise<void> {
+  if (refreshingChatNames) return
+  if (!force && Date.now() - lastChatNameRefreshAt < 120_000) return
+  refreshingChatNames = true
+  lastChatNameRefreshAt = Date.now()
+  try {
+    const out = await run(['wecom-cli', 'message', 'aibot', 'sessions', 'list'], settings.commandTimeoutMs)
+    const parsed = parseChatSessionsOutput(out)
+    let changed = false
+    for (const session of parsed.chats) {
+      const prev = chatNames.get(session.chatId)
+      if (!prev || prev.name !== session.name || prev.type !== session.type) {
+        chatNames.set(session.chatId, { name: session.name, type: session.type })
+        changed = true
+      }
+    }
+    if (parsed.bot && parsed.bot.name && botNames.get(parsed.bot.id) !== parsed.bot.name) {
+      botNames.set(parsed.bot.id, parsed.bot.name)
+      changed = true
+    }
+    if (changed) {
+      persistChatProfiles()
+      broadcastChanged()
+      orcaRef?.log(`已刷新会话名称: ${chatNames.size} 个会话, 机器人名称: ${[...botNames.values()].join(', ') || '(无)'}`)
+    }
+  } catch (e) {
+    orcaRef?.log(`刷新会话名称失败: ${e instanceof Error ? e.message.slice(0, 140) : String(e)}`)
+  } finally {
+    refreshingChatNames = false
+  }
+}
+
+function persistMessageEntry(entry: MessageEntry): void {
+  if (messageStore) {
+    try {
+      messageStore.upsert(sanitize(entry))
+      return
+    } catch (e) {
+      orcaRef?.log(`SQLite 消息写入失败，回退 JSON storage: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  void enqueueWrite(MESSAGES_KEY, async () => {
+    await orcaRef?.storage.set(MESSAGES_KEY, sanitize(messageLog)).catch(() => {})
   })
 }
 
 function upsertMessage(entry: MessageEntry): void {
   const idx = messageLog.findIndex((item) => item.msgId === entry.msgId)
   const now = Date.now()
+  let stored: MessageEntry
   if (idx >= 0) {
-    messageLog[idx] = { ...messageLog[idx], ...entry, updatedAt: now }
+    stored = { ...messageLog[idx], ...entry, updatedAt: now }
+    if (stored.state === 'failed' && !Object.prototype.hasOwnProperty.call(entry, 'progress')) delete stored.progress
+    messageLog[idx] = stored
   } else {
-    messageLog.unshift({ ...entry, updatedAt: now })
+    stored = { ...entry, updatedAt: now }
+    messageLog.unshift(stored)
     if (messageLog.length > MAX_MESSAGES) messageLog.length = MAX_MESSAGES
   }
-  void enqueueWrite(MESSAGES_KEY, async () => {
-    await orcaRef?.storage.set(MESSAGES_KEY, sanitize(messageLog)).catch(() => {})
-  })
+  persistMessageEntry(stored)
   broadcastChanged()
+}
+
+/** 更新流式卡片进度（思考中/等待回复），收到最终回复或失败时清除 */
+function setMessageProgress(msgId: string, progress: string): void {
+  const entry = messageLog.find((item) => item.msgId === msgId)
+  if (!entry) return
+  const text = clampDetailText(progress, 2000)
+  if ((entry.progress || '') === text) return
+  if (text) entry.progress = text
+  else delete entry.progress
+  persistMessageEntry(entry)
+  broadcastChanged()
+}
+
+/** 归一化恢复出来的消息记录；上次中断的 processing 状态必须闭合为 failed */
+function hydrateStoredMessage(record: Partial<MessageEntry>): { entry: MessageEntry; repaired: boolean } | null {
+  if (typeof record.msgId !== 'string' || !record.msgId) return null
+  const rawState = record.state
+  const state: MessageState =
+    rawState === 'delivered' || rawState === 'failed' || rawState === 'retried' || rawState === 'processing'
+      ? rawState
+      : 'failed'
+  let finalState = state
+  let note = typeof record.note === 'string' ? record.note : ''
+  let repaired = false
+  if (state === 'processing') {
+    finalState = 'failed'
+    note = note
+      ? `${note}${tr('（上次进程中断）', ' (interrupted by last process exit)')}`
+      : tr('上次进程中断，未完成', 'Interrupted by last process exit; not completed')
+    repaired = true
+  }
+  const at = typeof record.at === 'number' ? record.at : Date.now()
+  return {
+    repaired,
+    entry: {
+      id: typeof record.id === 'string' && record.id ? record.id : `${record.msgId}-restored`,
+      msgId: record.msgId,
+      at,
+      updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : at,
+      chatId: typeof record.chatId === 'string' ? record.chatId : '',
+      where: typeof record.where === 'string' ? record.where : '',
+      who: typeof record.who === 'string' ? record.who : tr('未知', 'Unknown'),
+      msgtype: typeof record.msgtype === 'string' ? record.msgtype : '',
+      summary: typeof record.summary === 'string' ? record.summary : '',
+      parts: typeof record.parts === 'string' ? record.parts : '',
+      state: finalState,
+      note,
+      target: typeof record.target === 'string' && record.target ? record.target : targetLabel(defaultTargetSpec()),
+      ...(typeof record.connection === 'string' ? { connection: record.connection } : {}),
+      ...(typeof record.content === 'string' && record.content ? { content: record.content } : {}),
+      ...(typeof record.reply === 'string' && record.reply ? { reply: record.reply } : {}),
+      ...(typeof record.replyAt === 'number' && record.replyAt ? { replyAt: record.replyAt } : {}),
+      ...(typeof record.progress === 'string' && record.progress ? { progress: record.progress } : {}),
+      ...(Array.isArray(record.attachments) && record.attachments.length ? { attachments: record.attachments } : {}),
+      ...(typeof record.botId === 'string' && record.botId ? { botId: record.botId } : {}),
+      ...(typeof record.connectionId === 'string' && record.connectionId ? { connectionId: record.connectionId } : {}),
+      mediaErrors: Array.isArray(record.mediaErrors)
+        ? record.mediaErrors.filter((item): item is string => typeof item === 'string')
+        : [],
+    },
+  }
+}
+
+/** 截断账本里保存的长文本（入站全文 / 回复全文），空值归一为空串 */
+export function clampDetailText(value: unknown, max: number): string {
+  const text = String(value ?? '').trim()
+  if (text.length <= max) return text
+  return `${text.slice(0, max)}…`
+}
+
+/** 按 msgId 定位消息；未提供 msgId 时取该会话最新一条（messageLog 新→旧） */
+export function findMessageForReply<T extends { msgId: string; chatId: string }>(
+  messages: readonly T[],
+  chatId: string,
+  msgId?: string
+): T | undefined {
+  if (msgId) return messages.find((item) => item.msgId === msgId)
+  return messages.find((item) => item.chatId === chatId)
+}
+
+/** 读取 replies/<msgId>.md（回复文件由目标 agent 写入），带大小上限，供旧记录按需回填 */
+async function readReplyFile(msgId: string): Promise<{ text: string; at: number } | null> {
+  const file = replyFileFor(msgId)
+  let handle: Awaited<ReturnType<typeof open>> | undefined
+  try {
+    const info = await stat(file)
+    if (!info.isFile() || info.size <= 0) return null
+    const length = Math.min(info.size, MAX_REPLY_FILE_BYTES)
+    const buffer = Buffer.alloc(length)
+    handle = await open(file, 'r')
+    const { bytesRead } = await handle.read(buffer, 0, length, 0)
+    const raw = buffer.subarray(0, bytesRead).toString('utf8').replace(/\uFFFD+$/, '')
+    const text = clampDetailText(raw, MAX_REPLY_TEXT_CHARS)
+    if (!text) return null
+    return { text, at: Number.isFinite(info.mtimeMs) ? info.mtimeMs : 0 }
+  } catch {
+    return null
+  } finally {
+    await handle?.close().catch(() => {})
+  }
+}
+
+/** 把一次成功发送的回复写回对应消息账本条目 */
+function recordReply(chatId: string, msgId: string, content: string, replyAt = Date.now()): void {
+  const text = clampDetailText(content, MAX_REPLY_TEXT_CHARS)
+  if (!text) return
+  const entry = findMessageForReply(messageLog, chatId, msgId || undefined)
+  if (!entry) return
+  const next = { ...entry, reply: text, replyAt }
+  delete next.progress
+  upsertMessage(next)
 }
 
 function describeParts(parts: InboundPart[]): string {
@@ -971,6 +1240,61 @@ function partsSummary(parts: InboundPart[]): string {
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 120)
+}
+
+/** 面板展示用的入站文本（不含 handoff 里的本地路径说明） */
+function displayTextFromParts(parts: InboundPart[]): string {
+  return parts
+    .map((part) => {
+      if (part.kind === 'text') return part.text
+      if (part.kind === 'file') {
+        const name = part.filename || part.name || ''
+        return `[${tr('文件', 'file')}]${name ? ` ${name}` : ''}`
+      }
+      return `[${part.kind === 'image' ? tr('图片', 'image') : tr('视频', 'video')}]`
+    })
+    .filter(Boolean)
+    .join('\n')
+    .trim()
+}
+
+function inboxDirFor(msgId: string): string {
+  return join(dirs.inbox, msgId.replace(/[^a-zA-Z0-9_-]/g, '_'))
+}
+
+function attachmentKind(name: string): string {
+  const lower = String(name || '').toLowerCase()
+  const dot = lower.lastIndexOf('.')
+  const ext = dot >= 0 ? lower.slice(dot) : ''
+  if (IMAGE_EXTS.has(ext)) return 'image'
+  if (VIDEO_EXTS.has(ext)) return 'video'
+  if (AUDIO_EXTS.has(ext)) return 'audio'
+  return 'file'
+}
+
+function attachmentMime(name: string): string {
+  const lower = String(name || '').toLowerCase()
+  const dot = lower.lastIndexOf('.')
+  return (dot >= 0 && MIME_BY_EXT[lower.slice(dot)]) || 'application/octet-stream'
+}
+
+async function listInboxAttachments(msgId: string): Promise<{ name: string; kind: string; size: number; mime: string; path: string }[]> {
+  const dir = inboxDirFor(msgId)
+  try {
+    const entries = await readdir(dir, { withFileTypes: true })
+    const out: { name: string; kind: string; size: number; mime: string; path: string }[] = []
+    for (const entry of entries) {
+      if (!entry.isFile()) continue
+      const full = join(dir, entry.name)
+      const info = await stat(full).catch(() => null)
+      if (!info?.isFile()) continue
+      out.push({ name: entry.name, kind: attachmentKind(entry.name), size: info.size, mime: attachmentMime(entry.name), path: full })
+    }
+    out.sort((a, b) => a.name.localeCompare(b.name))
+    return out
+  } catch {
+    return []
+  }
 }
 
 const MAX_CONCURRENT_DISPATCH = 3
@@ -1075,12 +1399,9 @@ function startReplyStream(
       orcaRef?.log(`replyStream start failed: ${e instanceof Error ? e.message : String(e)}`)
     })
   record.timer = setTimeout(() => {
-    void finishStream(
-      runtime.config.id,
-      msgId,
-      chatId,
-      tr('处理时间较长，结果稍后回复。', 'This is taking longer than expected; the reply will arrive shortly.')
-    )
+    const timeoutText = tr('处理时间较长，结果稍后回复。', 'This is taking longer than expected; the reply will arrive shortly.')
+    setMessageProgress(msgId, timeoutText)
+    void finishStream(runtime.config.id, msgId, chatId, timeoutText)
   }, settings.streamTimeoutMs)
 }
 
@@ -1094,6 +1415,7 @@ async function updateStream(
   const st = activeStreams.get(streamKey(connectionId, msgId))
   const c = st?.client
   if (!st || st.closed || st.chatId !== chatId || !c) return
+  setMessageProgress(msgId, answer || thinking)
   st.chain = st.chain
     .then(() => c.replyStream(st.frame, st.streamId, streamContent(thinking, answer), false))
     .then(() => {})
@@ -1135,10 +1457,11 @@ function pickStreamForReply(chatId: string, msgId?: string): ActiveStream | unde
   return undefined
 }
 
-async function finishStreamForChat(chatId: string, content: string, msgId?: string): Promise<boolean> {
+async function finishStreamForChat(chatId: string, content: string, msgId?: string): Promise<string> {
   const st = pickStreamForReply(chatId, msgId)
-  if (!st) return false
-  return finishStream(st.connectionId, st.msgId, st.chatId, content)
+  if (!st) return ''
+  const ok = await finishStream(st.connectionId, st.msgId, st.chatId, content)
+  return ok ? st.msgId : ''
 }
 
 async function sendViaWecomCli(chatId: string, content: string): Promise<void> {
@@ -1280,9 +1603,10 @@ async function renderInbound(
   runtime: ConnectionRuntime,
   parts: InboundPart[],
   msgId: string
-): Promise<{ text: string; mediaErrors: string[] }> {
+): Promise<{ text: string; mediaErrors: string[]; attachments: StoredAttachment[] }> {
   const blocks: string[] = []
   const mediaErrors: string[] = []
+  const attachments: StoredAttachment[] = []
   let mediaIndex = 0
   for (const part of parts) {
     if (part.kind === 'text') {
@@ -1304,23 +1628,28 @@ async function renderInbound(
     if (part.kind === 'file' && (part.filename || part.name)) {
       const title = String(part.filename ?? part.name)
       if (result.path) {
+        attachments.push({ kind: 'file', name: title, path: result.path })
         blocks.push([`[${fileHeading}] ${title}`, localPathLine(result.path)].join('\n'))
       } else {
         const error = result.error || tr('媒体不可用', 'media unavailable')
+        attachments.push({ kind: 'file', name: title, error })
         mediaErrors.push(`file:${title}: ${error}`)
         blocks.push([`[${fileHeading}] ${title}`, failLine(error)].join('\n'))
       }
       continue
     }
+    const fallbackName = part.filename || part.name || basename(result.path || '') || `${part.kind}-${mediaIndex}${part.kind === 'image' ? '.png' : ''}`
     if (result.path) {
+      attachments.push({ kind: part.kind, name: basename(result.path), path: result.path })
       blocks.push([`[${mediaHeading}]`, localPathLine(result.path)].join('\n'))
     } else {
       const error = result.error || tr('媒体不可用', 'media unavailable')
+      attachments.push({ kind: part.kind, name: fallbackName, error })
       mediaErrors.push(`${part.kind}#${mediaIndex}: ${error}`)
       blocks.push([`[${mediaHeading}]`, failLine(error)].join('\n'))
     }
   }
-  return { text: blocks.join('\n'), mediaErrors }
+  return { text: blocks.join('\n'), mediaErrors, attachments }
 }
 
 function persistFailed(): Promise<void> {
@@ -1772,11 +2101,12 @@ async function startConnection(runtime: ConnectionRuntime, orca: OrcaWorkerApi):
     const targetSpec = connectionTargetSpec(runtime, meta.chatId, meta.userId)
     const targetDisplay = targetLabel(targetSpec)
     const connectionName = runtime.config.name
+    const botId = maskBotId(runtime.config.botId)
     try {
       const { isGroup, userId, msgId, parts, who } = meta
       const chatId = meta.chatId
 
-      const { text, mediaErrors } = await renderInbound(runtime, parts, msgId)
+      const { text, mediaErrors, attachments } = await renderInbound(runtime, parts, msgId)
       if (!text) {
         upsertMessage({
           id: `${msgId}-${Date.now()}`,
@@ -1793,12 +2123,15 @@ async function startConnection(runtime: ConnectionRuntime, orca: OrcaWorkerApi):
           note: tr('消息内容为空，已跳过', 'Empty message; skipped'),
           target: targetDisplay,
           connection: connectionName,
+          connectionId: runtime.config.id,
+          botId,
           mediaErrors: [],
         })
         await finishStream(runtime.config.id, msgId, chatId, tr('消息内容为空，未处理。', 'Empty message; not processed.'))
         return
       }
 
+      const content = clampDetailText(displayTextFromParts(parts), MAX_MESSAGE_TEXT_CHARS)
       const item: Dispatched = {
         id: `${msgId}-${Date.now()}`,
         at: Date.now(),
@@ -1831,12 +2164,16 @@ async function startConnection(runtime: ConnectionRuntime, orca: OrcaWorkerApi):
           msgtype: meta.msgtype,
           summary: partsSummary(parts),
           parts: describeParts(parts),
+          content,
+          attachments,
           state: mediaErrors.length ? 'failed' : 'delivered',
           note: mediaErrors.length
             ? tr(`媒体下载失败: ${mediaErrors.join('; ')}`, `Media download failed: ${mediaErrors.join('; ')}`)
             : tr(`→ ${targetDisplay}（${receipt}）`, `→ ${targetDisplay} (${receipt})`),
           target: targetDisplay,
           connection: connectionName,
+          connectionId: runtime.config.id,
+          botId,
           mediaErrors,
         })
         if (mediaErrors.length) {
@@ -1890,10 +2227,14 @@ async function startConnection(runtime: ConnectionRuntime, orca: OrcaWorkerApi):
           msgtype: meta.msgtype,
           summary: partsSummary(parts),
           parts: describeParts(parts),
+          content,
+          attachments,
           state: 'failed',
           note: item.note,
           target: targetDisplay,
           connection: connectionName,
+          connectionId: runtime.config.id,
+          botId,
           mediaErrors,
         })
         rememberFailed({
@@ -1930,10 +2271,13 @@ async function startConnection(runtime: ConnectionRuntime, orca: OrcaWorkerApi):
         msgtype: meta.msgtype,
         summary: partsSummary(meta.parts),
         parts: describeParts(meta.parts),
+        content: clampDetailText(displayTextFromParts(meta.parts), MAX_MESSAGE_TEXT_CHARS),
         state: 'failed',
         note: status.lastError,
         target: targetDisplay,
         connection: connectionName,
+        connectionId: runtime.config.id,
+        botId,
         mediaErrors: [],
       })
       rememberFailed({
@@ -1989,6 +2333,7 @@ async function startConnection(runtime: ConnectionRuntime, orca: OrcaWorkerApi):
     const where = isGroup ? tr('群聊', 'Group chat') : tr('单聊', 'Direct chat')
     const who = body.from?.name ?? body.from?.userid ?? tr('未知', 'Unknown')
     const msgtype = String(body.msgtype ?? '')
+    if (!chatNames.has(chatId)) void refreshChatNames()
     if (rawMsgId) inflightMsgIds.add(msgId)
     // 先开流式回执再入队，避免同会话排队太久超出企微回调窗口
     startReplyStream(runtime, raw, chatId, msgId, tr('正在阅读消息…', 'Reading message…'))
@@ -2003,10 +2348,14 @@ async function startConnection(runtime: ConnectionRuntime, orca: OrcaWorkerApi):
       msgtype,
       summary: partsSummary(parts),
       parts: describeParts(parts),
+      content: clampDetailText(displayTextFromParts(parts), MAX_MESSAGE_TEXT_CHARS),
+      progress: tr('正在阅读消息…', 'Reading message…'),
       state: 'processing',
       note: tr('已接收，排队处理中', 'Received; queued for processing'),
       target: targetLabel(connectionTargetSpec(runtime, chatId, userId)),
       connection: runtime.config.name,
+      connectionId: runtime.config.id,
+      botId: maskBotId(runtime.config.botId),
       mediaErrors: [],
     })
     enqueueInbound(`${runtime.config.id}:${chatId}`, async () => {
@@ -2065,6 +2414,22 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   }
   await loadSecretsStore()
   await loadConnections()
+  const savedChatNames = await orca.storage.get(CHAT_NAMES_KEY).catch(() => null)
+  if (Array.isArray(savedChatNames)) {
+    for (const item of savedChatNames) {
+      if (typeof item !== 'object' || item === null) continue
+      const record = item as { chatId?: unknown; name?: unknown; type?: unknown }
+      if (typeof record.chatId !== 'string' || !record.chatId || typeof record.name !== 'string' || !record.name) continue
+      chatNames.set(record.chatId, { name: record.name, type: typeof record.type === 'string' ? record.type : '' })
+    }
+  }
+  const savedBotNames = await orca.storage.get(BOT_NAMES_KEY).catch(() => null)
+  if (savedBotNames && typeof savedBotNames === 'object' && !Array.isArray(savedBotNames)) {
+    for (const [botId, name] of Object.entries(savedBotNames as Record<string, unknown>)) {
+      if (botId && typeof name === 'string' && name) botNames.set(botId, name)
+    }
+  }
+  orca.log(`已恢复 ${chatNames.size} 个会话名称，${botNames.size} 个机器人名称`)
   orca.log(`默认派发目标: ${defaultTargetSpec() || '(未配置)'}, connections=${connections.length}`)
   orca.log(`回复目标顺序: ${replyTargets(cfg.pluginDir).join(' → ')}`)
   orca.log(
@@ -2106,57 +2471,63 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     orca.log(`已恢复 ${seenMsgIds.size} 条去重 msgid`)
   }
 
-  const savedMessages = await orca.storage.get(MESSAGES_KEY).catch(() => null)
-  if (Array.isArray(savedMessages)) {
-    let repairedInterrupted = false
-    for (const entry of savedMessages) {
-      if (typeof entry !== 'object' || entry === null) continue
-      const record = entry as Partial<MessageEntry>
-      if (typeof record.msgId !== 'string' || !record.msgId) continue
-      if (messageLog.some((x) => x.msgId === record.msgId)) continue
-      const rawState = record.state
-      const state: MessageState =
-        rawState === 'delivered' || rawState === 'failed' || rawState === 'retried' || rawState === 'processing'
-          ? rawState
-          : 'failed'
-      let finalState = state
-      let note = typeof record.note === 'string' ? record.note : ''
-      if (state === 'processing') {
-        // 上次 worker 在处理中退出：消息状态必须闭合，不能永远停在“处理中”
-        finalState = 'failed'
-        note = note
-          ? `${note}${tr('（上次进程中断）', ' (interrupted by last process exit)')}`
-          : tr('上次进程中断，未完成', 'Interrupted by last process exit; not completed')
-        repairedInterrupted = true
+  // 消息账本：优先 SQLite（<dataDir>/bridge.db）；运行时不支持 node:sqlite 时回退 Orca storage
+  if (!messageStore) {
+    const dbFile = join(dirs.data, 'bridge.db')
+    try {
+      messageStore = await MessageStore.open(dbFile)
+      if (messageStore) orca.log(`SQLite 消息库: ${dbFile}`)
+      else orca.log('当前 Node 运行时不支持 node:sqlite，消息账本回退 JSON storage')
+    } catch (e) {
+      messageStore = null
+      orca.log(`SQLite 消息库打开失败，回退 JSON storage: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }
+  if (messageStore) {
+    try {
+      const rows = messageStore.list(MAX_MESSAGES)
+      let repairedInterrupted = false
+      for (const record of rows) {
+        if (messageLog.some((x) => x.msgId === record.msgId)) continue
+        const hydrated = hydrateStoredMessage(record)
+        if (!hydrated) continue
+        messageLog.push(hydrated.entry)
+        if (hydrated.repaired) repairedInterrupted = true
       }
-      const at = typeof record.at === 'number' ? record.at : Date.now()
-      messageLog.push({
-        id: typeof record.id === 'string' && record.id ? record.id : `${record.msgId}-restored`,
-        msgId: record.msgId,
-        at,
-        updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : at,
-        chatId: typeof record.chatId === 'string' ? record.chatId : '',
-        where: typeof record.where === 'string' ? record.where : '',
-        who: typeof record.who === 'string' ? record.who : tr('未知', 'Unknown'),
-        msgtype: typeof record.msgtype === 'string' ? record.msgtype : '',
-        summary: typeof record.summary === 'string' ? record.summary : '',
-        parts: typeof record.parts === 'string' ? record.parts : '',
-        state: finalState,
-        note,
-        target: typeof record.target === 'string' && record.target ? record.target : targetLabel(defaultTargetSpec()),
-        ...(typeof record.connection === 'string' ? { connection: record.connection } : {}),
-        mediaErrors: Array.isArray(record.mediaErrors)
-          ? record.mediaErrors.filter((item): item is string => typeof item === 'string')
-          : [],
-      })
-      if (messageLog.length >= MAX_MESSAGES) break
+      if (repairedInterrupted) messageStore.replaceAll(sanitize(messageLog))
+      if (messageLog.length) orca.log(`已从 SQLite 恢复 ${messageLog.length} 条消息状态`)
+    } catch (e) {
+      orca.log(`SQLite 消息读取失败: ${e instanceof Error ? e.message : String(e)}`)
     }
-    if (repairedInterrupted) {
-      void enqueueWrite(MESSAGES_KEY, async () => {
-        await orcaRef?.storage.set(MESSAGES_KEY, sanitize(messageLog)).catch(() => {})
-      })
+  }
+  if (!messageLog.length) {
+    const savedMessages = await orca.storage.get(MESSAGES_KEY).catch(() => null)
+    if (Array.isArray(savedMessages)) {
+      let repairedInterrupted = false
+      for (const raw of savedMessages) {
+        if (typeof raw !== 'object' || raw === null) continue
+        const hydrated = hydrateStoredMessage(raw as Partial<MessageEntry>)
+        if (!hydrated) continue
+        if (messageLog.some((x) => x.msgId === hydrated.entry.msgId)) continue
+        messageLog.push(hydrated.entry)
+        if (hydrated.repaired) repairedInterrupted = true
+        if (messageLog.length >= MAX_MESSAGES) break
+      }
+      if (repairedInterrupted) {
+        void enqueueWrite(MESSAGES_KEY, async () => {
+          await orcaRef?.storage.set(MESSAGES_KEY, sanitize(messageLog)).catch(() => {})
+        })
+      }
+      orca.log(`已恢复 ${messageLog.length} 条消息状态`)
     }
-    orca.log(`已恢复 ${messageLog.length} 条消息状态`)
+    if (messageStore && messageLog.length) {
+      try {
+        messageStore.replaceAll(sanitize(messageLog))
+        orca.log(`已将 ${messageLog.length} 条消息从 JSON storage 迁移到 SQLite`)
+      } catch (e) {
+        orca.log(`消息迁移到 SQLite 失败: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
   }
 
   const savedFailedRaw = await orca.storage.get(FAILED_KEY).catch(() => null)
@@ -2231,7 +2602,236 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   orca.panels.handle('wecom.status', () => sanitize(statusSnapshot()))
   orca.panels.handle('wecom.dispatched', () => sanitize({ dispatched }))
-  orca.panels.handle('wecom.messages', () => sanitize({ messages: messageLog }))
+  orca.panels.handle('wecom.messages', () => sanitize({ messages: decoratedMessages() }))
+  orca.panels.handle('wecom.chats.refresh', async () => {
+    await refreshChatNames()
+    return sanitize({ ok: true })
+  })
+  orca.panels.handle('wecom.open.path', async (data: unknown) => {
+    const rawInput = readStringField(data, 'path').trim()
+    if (!rawInput) return sanitize({ ok: false, error: tr('缺少路径', 'Path is required') })
+    let raw = rawInput
+    if (raw.startsWith('file://')) {
+      try {
+        raw = decodeURIComponent(new URL(raw).pathname)
+      } catch {
+        return sanitize({ ok: false, error: tr('文件链接无效', 'Invalid file URL') })
+      }
+    }
+    const candidates: string[] = []
+    const stripLine = raw.replace(/:\d+(?::\d+)?$/, '')
+    candidates.push(raw, stripLine)
+    const expand = (value: string): string => {
+      const v = value.trim()
+      if (v === '~') return HOME
+      if (v.startsWith('~/')) return join(HOME, v.slice(2))
+      return resolve(HOME, v)
+    }
+    let file = ''
+    let info: Awaited<ReturnType<typeof stat>> | null = null
+    for (const candidate of candidates) {
+      if (!candidate) continue
+      const full = expand(candidate)
+      const found = await stat(full).catch(() => null)
+      if (found) {
+        file = full
+        info = found
+        break
+      }
+    }
+    if (!info || !file) return sanitize({ ok: false, error: tr('路径不存在', 'Path does not exist') })
+    // 优先用 Orca 编辑器打开工作区内的文件
+    if (info.isFile()) {
+      try {
+        const listed = (await orca.host.call('workspace.list', {})) as {
+          workspaces?: { id: string; path: string; hostId?: string | null }[]
+        }
+        const workspaces = (listed.workspaces || []).filter((w) => !w.hostId || w.hostId === 'local')
+        let best: { id: string; path: string } | null = null
+        for (const ws of workspaces) {
+          const base = resolve(ws.path)
+          if (file === base || file.startsWith(base + sep)) {
+            if (!best || base.length > resolve(best.path).length) best = { id: ws.id, path: base }
+          }
+        }
+        if (best) {
+          const relative = file.slice(best.path.length + 1)
+          let opened = false
+          try {
+            await orca.host.call('editor.open', { workspaceId: best.id, path: file })
+            opened = true
+          } catch {
+            try {
+              await orca.host.call('editor.open', { workspaceId: best.id, path: relative })
+              opened = true
+            } catch {
+              opened = false
+            }
+          }
+          if (opened) return sanitize({ ok: true, via: 'editor' })
+        }
+      } catch (e) {
+        orca.log(`editor.open 失败，回退系统打开: ${clampLog(e, 140)}`)
+      }
+    }
+    // 回退：系统默认方式打开
+    try {
+      if (process.platform === 'darwin') await run(['open', file], 8000)
+      else if (process.platform === 'win32') await run(['explorer', file], 8000)
+      else await run(['xdg-open', file], 8000)
+      return sanitize({ ok: true, via: 'system' })
+    } catch (e) {
+      return sanitize({ ok: false, error: tr('打开失败', 'Failed to open') + `: ${clampLog(e, 160)}` })
+    }
+  })
+  orca.panels.handle('wecom.connection.avatar.upload', async (data: unknown) => {
+    const rawBase64 = readStringField(data, 'dataBase64').trim()
+    const mime = readStringField(data, 'mime').trim().toLowerCase()
+    const ext = Object.entries(AVATAR_MIME).find(([, value]) => value === mime)?.[0] || ''
+    if (!rawBase64) return sanitize({ ok: false, error: tr('缺少图片数据', 'Image data is required') })
+    if (!ext) return sanitize({ ok: false, error: tr('头像仅支持 png / jpg / gif / webp / bmp', 'Avatar must be png / jpg / gif / webp / bmp') })
+    const base64 = rawBase64.replace(/^data:[^,]*,/, '')
+    let buffer: Buffer
+    try {
+      buffer = Buffer.from(base64, 'base64')
+    } catch {
+      return sanitize({ ok: false, error: tr('图片数据无效', 'Invalid image data') })
+    }
+    if (!buffer.length) return sanitize({ ok: false, error: tr('图片数据为空', 'Empty image data') })
+    if (buffer.length > MAX_AVATAR_BYTES) return sanitize({ ok: false, error: tr('头像文件超过 4MB', 'Avatar exceeds 4MB') })
+    try {
+      const dir = join(dirs.data, 'avatars')
+      await mkdir(dir, { recursive: true, mode: 0o700 })
+      const file = join(dir, `avatar-${randomUUID().slice(0, 8)}${ext}`)
+      await writeFile(file, buffer, { mode: 0o600 })
+      await chmod(file, 0o600).catch(() => {})
+      return sanitize({ ok: true, path: file })
+    } catch (e) {
+      return sanitize({ ok: false, error: tr('保存头像失败', 'Failed to save avatar') + `: ${e instanceof Error ? e.message : String(e)}` })
+    }
+  })
+  orca.panels.handle('wecom.connection.avatar', async (data: unknown) => {
+    const id = readStringField(data, 'id').trim()
+    let rawPath = readStringField(data, 'path').trim()
+    if (!rawPath && id) {
+      const runtime = connections.find((c) => c.config.id === id)
+      rawPath = runtime?.config.avatar || ''
+    }
+    if (!rawPath) return sanitize({ ok: false, error: tr('未配置头像路径', 'No avatar path configured') })
+    const expanded = rawPath === '~' ? HOME : rawPath.startsWith('~/') ? join(HOME, rawPath.slice(2)) : rawPath
+    const file = resolve(HOME, expanded)
+    const dot = file.toLowerCase().lastIndexOf('.')
+    const ext = dot >= 0 ? file.toLowerCase().slice(dot) : ''
+    const mime = AVATAR_MIME[ext] || ''
+    if (!mime) return sanitize({ ok: false, error: tr('头像仅支持 png / jpg / gif / webp / bmp', 'Avatar must be png / jpg / gif / webp / bmp') })
+    try {
+      const info = await stat(file)
+      if (!info.isFile() || info.size <= 0) return sanitize({ ok: false, error: tr('头像文件不存在', 'Avatar file not found') })
+      if (info.size > MAX_AVATAR_BYTES) {
+        return sanitize({ ok: false, error: tr('头像文件超过 4MB', 'Avatar file exceeds 4MB') })
+      }
+      const buffer = await readFile(file)
+      return sanitize({ ok: true, dataUrl: `data:${mime};base64,${buffer.toString('base64')}` })
+    } catch (e) {
+      return sanitize({ ok: false, error: tr('读取头像失败', 'Failed to read avatar') + `: ${e instanceof Error ? e.message : String(e)}` })
+    }
+  })
+  orca.panels.handle('wecom.message.detail', async (data: unknown) => {
+    const msgId = readStringField(data, 'msgId').trim()
+    if (!msgId) return sanitize({ ok: false, msgId: '', content: '', reply: '', replyAt: 0, error: tr('缺少 msgId', 'msgId is required') })
+    const entry = messageLog.find((item) => item.msgId === msgId)
+    if (!entry) {
+      return sanitize({ ok: false, msgId, content: '', reply: '', replyAt: 0, error: tr('消息不存在', 'Message not found') })
+    }
+    let reply = entry.reply || ''
+    let replyAt = entry.replyAt || 0
+    if (!reply) {
+      const loaded = await readReplyFile(msgId)
+      if (loaded) {
+        reply = loaded.text
+        replyAt = replyAt || loaded.at
+      }
+    }
+    if (reply && !entry.reply) {
+      // 旧记录按需从 replies 文件回填，后续面板刷新也能直接看到
+      entry.reply = reply
+      if (replyAt) entry.replyAt = replyAt
+      persistMessageEntry(entry)
+      broadcastChanged()
+    }
+    const inboxAttachments = await listInboxAttachments(msgId)
+    const storedAttachments = Array.isArray(entry.attachments) ? entry.attachments : []
+    const attachments = inboxAttachments.length
+      ? inboxAttachments
+      : storedAttachments.map((item) => ({
+          name: item.name || (item.path ? basename(item.path) : item.kind),
+          kind: item.kind || attachmentKind(item.name || item.path || ''),
+          size: 0,
+          mime: attachmentMime(item.name || item.path || ''),
+          ...(item.path ? { path: item.path } : {}),
+          ...(item.error
+            ? { error: item.error }
+            : { error: tr('附件已清理或不可用', 'Attachment unavailable (expired or pruned)') }),
+        }))
+    const chat = chatNames.get(entry.chatId)
+    const botName = botNameForEntry(entry)
+    const botAvatar = botAvatarForEntry(entry)
+    return sanitize({
+      ok: true,
+      msgId,
+      content: entry.content || entry.summary || '',
+      reply,
+      replyAt,
+      attachments,
+      chatName: chat?.name || '',
+      chatType: chat?.type || '',
+      botName,
+      botAvatar,
+    })
+  })
+  orca.panels.handle('wecom.attachment.get', async (data: unknown) => {
+    const msgId = readStringField(data, 'msgId').trim()
+    const name = readStringField(data, 'name').trim()
+    const fail = (error: string, extra: Record<string, unknown> = {}) =>
+      sanitize({ ok: false, name, kind: 'file', size: 0, mime: 'application/octet-stream', error, ...extra })
+    if (!msgId || !name) return fail(tr('缺少参数', 'msgId and name are required'))
+    const safeName = basename(name)
+    if (!safeName || safeName !== name || safeName === '.' || safeName === '..') {
+      return fail(tr('非法附件名', 'Invalid attachment name'))
+    }
+    const file = join(inboxDirFor(msgId), safeName)
+    try {
+      const info = await stat(file)
+      if (!info.isFile() || info.size <= 0) return fail(tr('附件不存在', 'Attachment not found'))
+      const kind = attachmentKind(safeName)
+      const mime = attachmentMime(safeName)
+      if (info.size > MAX_ATTACHMENT_INLINE_BYTES) {
+        return sanitize({
+          ok: false,
+          name: safeName,
+          kind,
+          size: info.size,
+          mime,
+          tooLarge: true,
+          error: tr(
+            `附件超过 ${Math.round(MAX_ATTACHMENT_INLINE_BYTES / 1024 / 1024)}MB，无法在面板内加载`,
+            `Attachment exceeds ${Math.round(MAX_ATTACHMENT_INLINE_BYTES / 1024 / 1024)}MB and cannot be loaded in the panel`
+          ),
+        })
+      }
+      const buffer = await readFile(file)
+      return sanitize({
+        ok: true,
+        name: safeName,
+        kind,
+        size: info.size,
+        mime,
+        dataBase64: buffer.toString('base64'),
+      })
+    } catch (e) {
+      return fail(tr('读取附件失败', 'Failed to read attachment') + `: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  })
   orca.panels.handle('wecom.failed', () =>
     sanitize({
       failed: failedQueue.map(({ rawFrame: _rawFrame, ...rest }) => rest),
@@ -2315,7 +2915,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
           }
           const runtime = connections.find((c) => c.id === entry.connectionId) || connections[0]
           if (!runtime) throw new Error(tr('对应 Bot 连接已删除，无法重试', 'The matching bot connection was deleted; cannot retry'))
-          const { text, mediaErrors } = await renderInbound(runtime, parts, entry.msgId)
+          const { text, mediaErrors, attachments } = await renderInbound(runtime, parts, entry.msgId)
           if (!text) {
             skipped += 1
             removeFailed(entry.msgId)
@@ -2368,12 +2968,16 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             msgtype: 'retry',
             summary: `${prefix}${partsSummary(parts)}`.slice(0, 120),
             parts: describeParts(parts),
+            content: clampDetailText(`${prefix}${displayTextFromParts(parts)}`, MAX_MESSAGE_TEXT_CHARS),
+            attachments,
             state: mediaErrors.length ? 'failed' : 'delivered',
             note: mediaErrors.length
               ? tr(`重试后仍存在媒体下载失败: ${mediaErrors.join('; ')}`, `Media downloads still failing after retry: ${mediaErrors.join('; ')}`)
               : tr(`重试成功 → ${targetDisplay}（${receipt}）`, `Retry succeeded → ${targetDisplay} (${receipt})`),
             target: targetDisplay,
             connection: entry.connectionName || runtime.config.name,
+            connectionId: runtime.config.id,
+            botId: maskBotId(runtime.config.botId),
             mediaErrors,
           })
         } catch (e) {
@@ -2414,6 +3018,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     dispatched.length = 0
     messageLog.length = 0
     broadcastChanged()
+    if (messageStore) {
+      try {
+        messageStore.clear()
+      } catch (e) {
+        orcaRef?.log(`清空 SQLite 消息库失败: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
     await Promise.all([
       enqueueWrite(LOG_KEY, async () => {
         await orca.storage.set(LOG_KEY, []).catch(() => {})
@@ -2424,14 +3035,66 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     ])
     return sanitize({ ok: true })
   })
+  orca.panels.handle('wecom.chat.send', async (data: unknown) => {
+    const chatId = readStringField(data, 'chatId').trim()
+    const content = readStringField(data, 'content').trim()
+    if (!chatId || !content) return sanitize({ ok: false, error: tr('chatId 和 content 必填', 'chatId and content are required') })
+    const streamMsgId = await finishStreamForChat(chatId, content)
+    if (streamMsgId) {
+      recordReply(chatId, streamMsgId, content)
+      return sanitize({ ok: true, via: 'stream' })
+    }
+    try {
+      await sendViaWecomCli(chatId, content)
+    } catch (e) {
+      return sanitize({ ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e) })
+    }
+    const latest = messageLog.find((item) => item.chatId === chatId)
+    const now = Date.now()
+    const manualMsgId = `manual-${randomUUID()}`
+    const runtime = connections[0]
+    const connectionName = latest?.connection || runtime?.config.name || ''
+    const connectionId = latest?.connectionId || runtime?.config.id || ''
+    const botId = latest?.botId || (runtime ? maskBotId(runtime.config.botId) : '')
+    const target = latest?.target || targetLabel(defaultTargetSpec())
+    upsertMessage({
+      id: `${manualMsgId}-${now}`,
+      msgId: manualMsgId,
+      at: now,
+      updatedAt: now,
+      chatId,
+      where: latest?.where || tr('单聊', 'Direct chat'),
+      who: latest?.who || '',
+      msgtype: 'manual',
+      summary: clampDetailText(content.replace(/\s+/g, ' '), 120),
+      parts: 'manual',
+      content: '',
+      state: 'delivered',
+      note: tr('面板手动回复', 'Manual reply from panel'),
+      target,
+      connection: connectionName,
+      connectionId,
+      botId,
+      mediaErrors: [],
+      reply: clampDetailText(content, MAX_REPLY_TEXT_CHARS),
+      replyAt: now,
+    })
+    if (!chatNames.has(chatId)) void refreshChatNames()
+    return sanitize({ ok: true, via: 'wecom-cli', msgId: manualMsgId })
+  })
   orca.panels.handle('wecom.reply', async (data: unknown) => {
     const chatId = readStringField(data, 'chatId')
     const msgId = readStringField(data, 'msgId')
     const content = readStringField(data, 'content')
     if (!chatId || !content) return { ok: false, error: tr('chatId 和 content 必填', 'chatId and content are required') }
-    if (await finishStreamForChat(chatId, content, msgId || undefined)) return { ok: true, via: 'stream' }
+    const streamMsgId = await finishStreamForChat(chatId, content, msgId || undefined)
+    if (streamMsgId) {
+      recordReply(chatId, streamMsgId, content)
+      return { ok: true, via: 'stream' }
+    }
     try {
       await sendViaWecomCli(chatId, content)
+      recordReply(chatId, msgId, content)
       return { ok: true, via: 'wecom-cli' }
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e) }
@@ -2544,6 +3207,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       const target = readStringField(input, 'target').trim() || existing?.config.target || cfg.target || 'default-agent'
       const hasEnabled = Object.prototype.hasOwnProperty.call(input, 'enabled')
       const enabled = hasEnabled ? input.enabled !== false : (existing?.config.enabled ?? true)
+      const hasAvatar = Object.prototype.hasOwnProperty.call(input, 'avatar')
+      const avatar = hasAvatar ? readStringField(input, 'avatar').trim() : existing?.config.avatar || ''
       const id = existing?.config.id || `c_${randomUUID().slice(0, 8)}`
       const config: ConnectionConfig = {
         id,
@@ -2552,6 +3217,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         target,
         enabled,
         ...(isEnv ? { source: 'env' as const } : {}),
+        ...(avatar ? { avatar } : {}),
       }
       let runtime: ConnectionRuntime
       if (existing) {
@@ -2692,6 +3358,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.log(
     `worker ready: target=${defaultTargetSpec() || '(none)'}, connections=${connections.length}, dispatcher=${dispatcherHandle || '(none)'}`
   )
+  void refreshChatNames(true)
 }
 
 export async function deactivate(): Promise<void> {
@@ -2707,4 +3374,10 @@ export async function deactivate(): Promise<void> {
     await persistSeenNow().catch(() => {})
     await Promise.allSettled([...writeChains.values()])
   }
+  try {
+    messageStore?.close()
+  } catch {
+    /* ignore close errors on shutdown */
+  }
+  messageStore = null
 }

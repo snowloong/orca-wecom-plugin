@@ -1,9 +1,12 @@
 import { assert, test } from 'orca/testing'
 import {
+  clampDetailText,
   clampSetting,
+  findMessageForReply,
   isDefaultAgentSpec,
   normalizeLanguageSetting,
   normalizeTargetAddress,
+  parseChatSessionsOutput,
   parseParts,
   parseShellExport,
   pickDefaultAgentAddress,
@@ -166,4 +169,36 @@ test('normalizes language settings and resolves Orca locale', () => {
   const voice = parseParts({ msgtype: 'voice', voice: { content: 'hello' } }, 'en')
   assert.equal(voice[0].kind, 'text')
   assert.match(voice[0].kind === 'text' ? voice[0].text : '', /Voice transcript/)
+})
+
+test('clamps detail text and picks the ledger entry for a reply', () => {
+  assert.equal(clampDetailText('  hello  ', 20), 'hello')
+  assert.equal(clampDetailText('abcdef', 3), 'abc…')
+  assert.equal(clampDetailText(null, 10), '')
+  const ledger = [
+    { msgId: 'm2', chatId: 'chat-b' },
+    { msgId: 'm1', chatId: 'chat-a' },
+    { msgId: 'm0', chatId: 'chat-a' },
+  ]
+  assert.equal(findMessageForReply(ledger, 'chat-a', 'm0')?.msgId, 'm0')
+  assert.equal(findMessageForReply(ledger, 'chat-a')?.msgId, 'm1')
+  assert.equal(findMessageForReply(ledger, 'chat-a', 'missing'), undefined)
+})
+
+test('parses chat names and bot name from aibot sessions output', () => {
+  const output = JSON.stringify({
+    extra_identity_context: '<extra_identity_context>\n机器人身份：\n名字：姚瑞东的机器人\nID：aibs5i3VDlQDg7MTS3DyPjAQw4JUDlbxbCv\n</extra_identity_context>',
+    sessions: [
+      { chat_id: 'wo-1', chat_name: '王昊', chat_type: 'single' },
+      { chat_id: 'wr-2', chat_name: '半自动评审群', chat_type: 'group' },
+      { chat_id: '', chat_name: 'bad' },
+    ],
+  })
+  const parsed = parseChatSessionsOutput(output)
+  assert.deepEqual(parsed.chats, [
+    { chatId: 'wo-1', name: '王昊', type: 'single' },
+    { chatId: 'wr-2', name: '半自动评审群', type: 'group' },
+  ])
+  assert.deepEqual(parsed.bot, { name: '姚瑞东的机器人', id: 'aibs5i3VDlQDg7MTS3DyPjAQw4JUDlbxbCv' })
+  assert.deepEqual(parseChatSessionsOutput('not json'), { chats: [] })
 })

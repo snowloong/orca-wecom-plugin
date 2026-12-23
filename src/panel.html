@@ -82,16 +82,77 @@
   .search-wrap { position: relative; margin: 4px 0 8px; }
   .search-wrap input { padding-left: 28px; }
   .search-wrap svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; color: var(--fg2); }
-  .msg { display: flex; gap: 9px; align-items: flex-start; padding: 8px 9px; border: 1px solid var(--border); border-radius: 9px; margin-bottom: 5px; background: var(--card); }
-  .msg .ico { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; margin-top: 1px; }
-  .msg .ico svg { width: 12px; height: 12px; }
-  .msg .ico.ok { background: var(--ok-bg); color: var(--ok); }
-  .msg .ico.fail { background: var(--warn-bg); color: var(--warn); }
-  .msg .ico.wait { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
-  .msg .body { min-width: 0; flex: 1; }
-  .msg .title { font-size: 12.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .msg .sub { font-size: 10.5px; color: var(--fg2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .msg.failed .sub .note { color: var(--warn); }
+  .chat-list { display: flex; flex-direction: column; gap: 5px; }
+  .chat-row-item { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); cursor: pointer; transition: border-color .14s ease, background-color .14s ease; }
+  .chat-row-item:hover { border-color: var(--border-strong); background: color-mix(in srgb, var(--fg) 2%, var(--card)); }
+  .chat-row-item:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+  .chat-avatar { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; flex: none; background: var(--surface2); color: var(--fg); }
+  .chat-avatar.bot { background: var(--accent-soft); color: var(--accent); }
+  .chat-avatar.avatar-img { display: block; object-fit: cover; padding: 0; background: var(--surface); }
+  .conn .chat-avatar { width: 24px; height: 24px; font-size: 10px; }
+  .avatar-field { display: flex; gap: 10px; align-items: flex-start; }
+  .avatar-field-main { flex: 1; min-width: 0; }
+  .avatar-field .row { flex-wrap: nowrap; }
+  .avatar-field input[type="text"] { flex: 1; min-width: 0; }
+  .avatar-preview { width: 56px; height: 56px; border-radius: 50%; flex: none; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; background: var(--surface); border: 1px solid var(--border); color: var(--fg2); font-size: 10px; text-align: center; }
+  .avatar-preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .chat-row-main { min-width: 0; flex: 1; }
+  .chat-row-top { display: flex; align-items: baseline; gap: 8px; }
+  .chat-row-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-row-time { margin-left: auto; font-size: 10.5px; color: var(--fg2); flex: none; }
+  .chat-row-preview { font-size: 11px; color: var(--fg2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-row-meta { font-size: 10px; color: var(--fg2); margin-top: 2px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .chat-badge { font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); }
+  .chat-view { border: 1px solid var(--border); border-radius: var(--radius); background: color-mix(in srgb, var(--fg) 2%, var(--bg)); overflow: hidden; display: flex; flex-direction: column; max-height: calc(100vh - 215px); }
+  #msgList { overflow-y: auto; max-height: calc(100vh - 215px); padding-right: 2px; overscroll-behavior: contain; }
+  .chat-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--card); }
+  .chat-head .back { padding: 3px 6px; }
+  .chat-head .back svg { width: 14px; height: 14px; }
+  .chat-head-title { min-width: 0; flex: 1; }
+  .chat-head-name { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-head-sub { font-size: 10.5px; color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+  .chat-thread { padding: 12px 12px 14px; display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 120px; overflow-y: auto; overscroll-behavior: contain; }
+  .chat-time { align-self: center; font-size: 10.5px; color: var(--fg2); padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--fg) 5%, transparent); }
+  .chat-msg { display: flex; gap: 8px; align-items: flex-start; max-width: 100%; }
+  .chat-msg.out { flex-direction: row-reverse; }
+  .chat-msg .chat-avatar { width: 28px; height: 28px; font-size: 11px; margin-top: 1px; }
+  .chat-msg-col { min-width: 0; max-width: 82%; display: flex; flex-direction: column; align-items: flex-start; }
+  .chat-msg.out .chat-msg-col { align-items: flex-end; }
+  .chat-msg-meta { font-size: 10px; color: var(--fg2); margin: 0 2px 3px; max-width: 100%; overflow-wrap: anywhere; line-height: 1.4; }
+  .chat-bubble { border-radius: 12px; padding: 7px 10px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
+  .chat-bubble.out { background: var(--accent); color: var(--accent-fg); border-bottom-right-radius: 4px; }
+  .chat-bubble.in { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .chat-bubble.system { background: transparent; border: 1px dashed var(--border); color: var(--fg2); font-size: 11px; }
+  .chat-bubble.fail { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); color: var(--warn); }
+  .chat-bubble.progress { background: color-mix(in srgb, var(--fg) 4%, var(--card)); border: 1px solid var(--border); color: var(--fg2); }
+  .chat-progress-label { font-size: 10.5px; font-weight: 600; color: var(--accent); margin: 0 2px 3px; }
+  .chat-note { font-size: 10px; margin-top: 3px; color: var(--fg2); overflow-wrap: anywhere; }
+  .chat-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
+  .chat-bubble.out .chat-link { color: inherit; }
+  .chat-img { cursor: pointer; }
+  .chat-note.fail { color: var(--warn); }
+  .chat-detail { margin-top: 4px; max-width: 100%; }
+  .chat-detail > summary { cursor: pointer; font-size: 10px; color: var(--fg2); list-style: none; }
+  .chat-detail > summary::-webkit-details-marker { display: none; }
+  .chat-detail > summary:hover { color: var(--fg); }
+  .chat-detail .md-meta { margin: 5px 0 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; font-size: 10.5px; }
+  .chat-detail .md-meta dt { color: var(--fg2); }
+  .chat-detail .md-meta dd { margin: 0; overflow-wrap: anywhere; color: var(--fg); }
+  .chat-composer { display: flex; gap: 8px; align-items: flex-end; margin: 8px 0 4px; padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+  .chat-composer textarea { flex: 1; min-width: 0; min-height: 40px; max-height: 120px; resize: vertical; padding: 6px 8px; font-size: 12px; line-height: 1.45; }
+  .chat-composer .primary { height: 32px; flex: none; }
+  .chat-role { font-size: 10px; color: var(--fg2); margin: 0 2px 3px; }
+  .chat-role b { font-weight: 600; color: var(--fg); }
+  .chat-atts { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; max-width: 100%; }
+  .chat-msg.out .chat-atts { align-items: flex-end; }
+  .chat-img { display: block; max-width: 100%; max-height: 260px; border-radius: 10px; border: 1px solid var(--border); object-fit: contain; background: var(--card); }
+  .chat-att-box { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); font-size: 11px; max-width: 100%; }
+  .chat-att-box.fail { border-color: color-mix(in srgb, var(--warn) 40%, var(--border)); color: var(--warn); }
+  .chat-att-info { min-width: 0; flex: 1; }
+  .chat-att-name { font-weight: 500; overflow-wrap: anywhere; }
+  .chat-att-meta { font-size: 10px; color: var(--fg2); margin-top: 1px; overflow-wrap: anywhere; }
+  .chat-att-save { flex: none; padding: 2px 8px; font-size: 10.5px; }
+  .chat-att-placeholder { font-size: 10.5px; color: var(--fg2); padding: 5px 8px; border: 1px dashed var(--border); border-radius: 8px; }
   .footer { display: flex; align-items: center; gap: 8px; justify-content: space-between; color: var(--fg2); font-size: 10.5px; padding-top: 6px; margin-top: 4px; border-top: 1px solid var(--border); flex-wrap: wrap; }
   .conn { border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; margin: 6px 0; background: var(--card); }
   .conn .top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -204,16 +265,22 @@
   </div>
 
   <section id="tab-messages">
-    <div class="row" style="gap:14px;margin-bottom:6px">
-      <button class="tab msgtab active" data-filter="all"><span data-i18n="filterAll">All</span> <span class="count" id="cntAll"></span></button>
-      <button class="tab msgtab" data-filter="delivered"><span data-i18n="filterDelivered">Delivered</span> <span class="count" id="cntOk"></span></button>
-      <button class="tab msgtab" data-filter="failed"><span data-i18n="filterFailed">Failed</span> <span class="count" id="cntBad"></span></button>
-    </div>
-    <div class="search-wrap">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="search" type="search" data-i18n-ph="searchPh" data-i18n-aria="searchPh" placeholder="Search msgId / sender / target / status / content" aria-label="Search messages">
+    <div id="msgToolbar">
+      <div class="row" style="gap:14px;margin-bottom:6px">
+        <button class="tab msgtab active" data-filter="all"><span data-i18n="filterAll">All</span> <span class="count" id="cntAll"></span></button>
+        <button class="tab msgtab" data-filter="delivered"><span data-i18n="filterDelivered">Delivered</span> <span class="count" id="cntOk"></span></button>
+        <button class="tab msgtab" data-filter="failed"><span data-i18n="filterFailed">Failed</span> <span class="count" id="cntBad"></span></button>
+      </div>
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="search" type="search" data-i18n-ph="searchPh" data-i18n-aria="searchPh" placeholder="Search chats / sender / content" aria-label="Search chats">
+      </div>
     </div>
     <div id="msgList"></div>
+    <div id="chatComposer" class="chat-composer hidden">
+      <textarea id="chatReplyInput" rows="2" data-i18n-ph="replyPlaceholder" placeholder="Reply to WeCom chat… (Enter to send, Shift+Enter for newline)"></textarea>
+      <button id="btnChatSend" class="primary" type="button" data-i18n="btnSendReply">Send</button>
+    </div>
     <div class="footer"><span id="updatedAt"></span><span id="hintText"></span></div>
   </section>
 
@@ -265,6 +332,18 @@
           <div class="form-grid">
             <div><label data-i18n="connNameLabel">Connection name</label><input id="qrName" data-i18n-ph="connNamePh" placeholder="e.g. Dev assistant"></div>
             <div><label data-i18n="targetLabel">Dispatch target</label><input id="qrTarget" data-i18n-ph="targetPh" placeholder="default-agent / bot:my-bot / dispatch:id"></div>
+            <div class="full"><label data-i18n="connAvatarLabel">Bot avatar</label>
+              <div class="avatar-field">
+                <span id="qrAvatarPreview" class="avatar-preview"></span>
+                <div class="avatar-field-main">
+                  <div class="row">
+                    <input id="qrAvatar" type="text" data-i18n-ph="connAvatarPh" placeholder="~/Pictures/avatar.png">
+                    <button type="button" class="ghost avatar-pick-btn" data-avatar-pick="qrAvatar" data-i18n="chooseImage">Choose image</button>
+                  </div>
+                  <div class="field-hint" data-i18n="connAvatarHint">png/jpg/gif/webp/bmp · ≤4MB · square image recommended</div>
+                </div>
+              </div>
+            </div>
           </div>
           <div class="row" style="margin-top:8px"><button id="btnQrSave" class="primary" type="button" data-i18n="qrSave">Save and connect</button></div>
           <div id="qrErr" class="banner err hidden"></div>
@@ -277,6 +356,18 @@
           <div><label data-i18n="manualBotIdLabel">BotID</label><input id="mBotId" data-i18n-ph="manualBotIdPh" placeholder="BotID from WeCom admin" autocomplete="off"></div>
           <div><label data-i18n="manualSecretLabel">Secret</label><input id="mSecret" type="password" placeholder="Leave empty when editing to keep current secret" autocomplete="new-password"></div>
           <div><label data-i18n="targetLabel">Dispatch target</label><input id="mTarget" data-i18n-ph="targetPh" placeholder="default-agent / bot:my-bot / dispatch:id / orca_session_id:…"></div>
+          <div class="full"><label data-i18n="connAvatarLabel">Bot avatar</label>
+            <div class="avatar-field">
+              <span id="mAvatarPreview" class="avatar-preview"></span>
+              <div class="avatar-field-main">
+                <div class="row">
+                  <input id="mAvatar" type="text" data-i18n-ph="connAvatarPh" placeholder="~/Pictures/avatar.png">
+                  <button type="button" class="ghost avatar-pick-btn" data-avatar-pick="mAvatar" data-i18n="chooseImage">Choose image</button>
+                </div>
+                <div class="field-hint" data-i18n="connAvatarHint">png/jpg/gif/webp/bmp · ≤4MB · square image recommended</div>
+              </div>
+            </div>
+          </div>
         </div>
         <label class="switch"><input id="mEnabled" type="checkbox" checked> <span data-i18n="manualEnabled">Enabled and connect after saving</span></label>
         <div class="row" style="margin-top:8px">
@@ -285,6 +376,7 @@
         </div>
         <div id="manualErr" class="banner err hidden"></div>
       </div>
+      <input type="file" id="avatarFilePicker" class="hidden" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp">
     </div>
   </section>
 
@@ -408,9 +500,15 @@
       senderTerminal: 'sender terminal · {handle}', senderNone: 'sender terminal · 未就绪',
       healthLine: '健康 · 失败队列 {failed} · 媒体失败 {media} · 派发失败 {dispatch} · 排队 {queued}{retrying}',
       retryingSuffix: ' · 重试中', configError: '配置错误 · {error}', lastMediaError: '最近媒体错误 · {error}',
-      tabMessages: '消息', tabBots: 'Bot 连接', tabConfig: '配置',
+      tabMessages: '对话', tabBots: 'Bot 连接', tabConfig: '配置',
       filterAll: '全部', filterDelivered: '已送达', filterFailed: '失败',
-      searchPh: '搜索 msgId / 发送人 / 目标 / 状态 / 内容',
+      searchPh: '搜索会话 / 发送人 / 消息内容', chatCount: '{n} 条消息', chatBack: '返回会话列表', chatDetailToggle: '消息详情', chatWaitingReply: '等待回复…', chatNoReply: '暂无回复记录', chatFailedNoReply: '处理失败，暂无回复',
+      senderLabel: '发送人', wecomBotLabel: '企业微信机器人', roleLabel: '角色', thinkingLabel: '思考中', progressLabel: '流式进度',
+      replyPlaceholder: '回复企业微信会话…（Enter 发送，Shift+Enter 换行）', btnSendReply: '发送', replySent: '已发送', replySendFailed: '发送失败：{error}', replySending: '发送中…',
+      attachmentLoading: '加载图片…', attachmentExpired: '附件已清理或不可用', attachmentSave: '保存', attachmentSaved: '附件已保存', openFile: '打开',
+      openPathFailed: '打开失败：{error}', openLinkFailed: '打开链接失败：{error}',
+      attachmentSaveFailed: '保存失败：{error}', attachmentSaveUnsupported: '当前环境不支持保存附件', attachmentReadFailed: '读取附件失败',
+      attImage: '图片', attFile: '文件', attVideo: '视频', attAudio: '语音',
       emptyAll: '还没有收到消息', emptyDelivered: '还没有已送达消息', emptyFailed: '没有失败消息', emptySearch: '没有匹配的消息',
       emptyDesc: '在企业微信里 @机器人 或单聊发送消息后，这里会出现记录。', emptyDescSearch: '试试其他关键词。',
       updatedAgo: '更新于 {time}', hintReply: '回复在企业微信原会话中完成', clearDone: '消息日志已清空（失败重试队列保留）',
@@ -418,6 +516,11 @@
       retrying: '正在重试失败消息…', retryDone: '重试完成：成功 {succeeded}/{total}，失败 {failed}{skipped}，剩余 {remaining}',
       retrySkipped: '，跳过 {n}', retryFailed: '重试失败：{error}', loadStatusFailed: '无法读取状态：{error}',
       stateDelivered: '已送达', stateFailed: '失败', stateProcessing: '处理中', stateRetried: '已重试', voiceTranscript: '语音转文字',
+      detailHint: '点击消息查看完整内容与回复结果', detailInbound: '用户消息', detailReply: '回复结果',
+      detailNoReply: '暂无回复记录（回复可能通过 wecom-cli 或其他方式直接发出）', detailLoading: '加载回复内容…', detailLoadFailed: '加载详情失败：{error}',
+      detailTime: '时间', detailWhere: '会话', detailSender: '发送人', detailTarget: '派发目标', detailConnection: '连接', detailState: '状态',
+      detailType: '消息类型', detailParts: '组成', detailNote: '备注', detailMediaErrors: '媒体错误', detailChatId: 'chatId', detailMsgId: 'msgId', detailReplyTime: '回复时间',
+      replyPrefix: '回复：',
       dm: '单聊', group: '群聊', unknown: '未知', notConfigured: '未配置', notSet: '未设置', targetPrefix: '目标',
       sentPrefix: '已派发', connectionPrefix: '连接', secondsAgo: '{n}秒前', minutesAgo: '{n}分钟前', hoursAgo: '{n}小时前', daysAgo: '{n}天前',
       botsTitle: 'Bot 连接', refreshConnections: '刷新连接状态', connCount: '{n} 条',
@@ -430,6 +533,8 @@
       qrStatusInit: '等待扫码…', qrStatusPending: '已扫码，请在手机上确认…', qrStatusSuccess: '扫码成功，请填写连接信息', qrStatusExpired: '二维码已过期，请重新生成', qrStatusCancel: '已取消扫码', qrStatusFail: '扫码失败，请重新生成', qrStatusError: '查询失败',
       qrRemain: '剩余约 {n} 秒', qrNoSession: '二维码会话不存在或已过期', qrSuccessPill: '扫码成功', qrBotIdLabel: 'BotID', qrSave: '保存并连接', qrNeedName: '请填写连接名称',
       connNameLabel: '连接名称', connNamePh: '例如：研发助手', targetPh: 'default-agent / bot:my-bot / dispatch:id',
+      connAvatarLabel: 'Bot 头像', connAvatarPh: '本地图片路径，也可点击右侧选择图片', connAvatarHint: 'png/jpg/gif/webp/bmp · ≤4MB · 建议正方形图片', chooseImage: '选择图片',
+      avatarInvalid: '头像不可用', avatarUploading: '正在保存图片…', avatarUploadFailed: '保存图片失败：{error}', avatarTooLarge: '图片超过 4MB', avatarPickFailed: '选择图片失败：{error}',
       manualSummaryAdd: '手动添加 Bot 连接', manualSummaryEdit: '编辑连接：{name}', manualBotIdLabel: 'BotID', manualBotIdPh: '企微管理后台的 BotID', manualSecretLabel: 'Secret', manualSecretAddPh: '企微管理后台的 Secret（必填）', manualSecretEditPh: '编辑时留空保持不变', manualEnabled: '启用并在保存后连接', manualSave: '保存连接',
       configTitle: '配置', configSave: '保存更改', configSaved: '配置已保存', cfgDirty: '有未保存修改',
       configHint: '调整派发目标、语言与运行参数，保存后对新消息生效。',
@@ -459,9 +564,15 @@
       senderTerminal: 'sender terminal · {handle}', senderNone: 'sender terminal · not ready',
       healthLine: 'health · failed queue {failed} · media failures {media} · dispatch failures {dispatch} · queued {queued}{retrying}',
       retryingSuffix: ' · retrying', configError: 'config error · {error}', lastMediaError: 'last media error · {error}',
-      tabMessages: 'Messages', tabBots: 'Bot connections', tabConfig: 'Configuration',
+      tabMessages: 'Chats', tabBots: 'Bot connections', tabConfig: 'Configuration',
       filterAll: 'All', filterDelivered: 'Delivered', filterFailed: 'Failed',
-      searchPh: 'Search msgId / sender / target / status / content',
+      searchPh: 'Search chats / sender / message content', chatCount: '{n} message(s)', chatBack: 'Back to conversations', chatDetailToggle: 'Message details', chatWaitingReply: 'Waiting for reply…', chatNoReply: 'No reply recorded', chatFailedNoReply: 'Processing failed; no reply',
+      senderLabel: 'Sender', wecomBotLabel: 'WeCom bot', roleLabel: 'Role', thinkingLabel: 'Thinking', progressLabel: 'Stream progress',
+      replyPlaceholder: 'Reply to WeCom chat… (Enter to send, Shift+Enter for newline)', btnSendReply: 'Send', replySent: 'Sent', replySendFailed: 'Send failed: {error}', replySending: 'Sending…',
+      attachmentLoading: 'Loading image…', attachmentExpired: 'Attachment unavailable (expired or pruned)', attachmentSave: 'Save', attachmentSaved: 'Attachment saved', openFile: 'Open',
+      openPathFailed: 'Failed to open: {error}', openLinkFailed: 'Failed to open link: {error}',
+      attachmentSaveFailed: 'Save failed: {error}', attachmentSaveUnsupported: 'Saving attachments is unavailable here', attachmentReadFailed: 'Failed to read attachment',
+      attImage: 'Image', attFile: 'File', attVideo: 'Video', attAudio: 'Audio',
       emptyAll: 'No messages yet', emptyDelivered: 'No delivered messages', emptyFailed: 'No failed messages', emptySearch: 'No matches',
       emptyDesc: 'Messages sent to the bot with @mention or in a direct chat will appear here.', emptyDescSearch: 'Try another keyword.',
       updatedAgo: 'Updated {time}', hintReply: 'Replies are sent in the original WeCom chat', clearDone: 'Message log cleared (failed retry queue kept)',
@@ -469,6 +580,11 @@
       retrying: 'Retrying failed messages…', retryDone: 'Retry done: {succeeded}/{total} succeeded, {failed} failed{skipped}, {remaining} remaining',
       retrySkipped: ', {n} skipped', retryFailed: 'Retry failed: {error}', loadStatusFailed: 'Unable to read status: {error}',
       stateDelivered: 'delivered', stateFailed: 'failed', stateProcessing: 'processing', stateRetried: 'retried', voiceTranscript: 'Voice transcript',
+      detailHint: 'Click a message to view the full content and reply result', detailInbound: 'Incoming message', detailReply: 'Reply result',
+      detailNoReply: 'No reply recorded (it may have been sent directly via wecom-cli or another path)', detailLoading: 'Loading reply…', detailLoadFailed: 'Failed to load details: {error}',
+      detailTime: 'Time', detailWhere: 'Chat', detailSender: 'Sender', detailTarget: 'Target', detailConnection: 'Connection', detailState: 'State',
+      detailType: 'Type', detailParts: 'Parts', detailNote: 'Note', detailMediaErrors: 'Media errors', detailChatId: 'chatId', detailMsgId: 'msgId', detailReplyTime: 'Reply time',
+      replyPrefix: 'Reply: ',
       dm: 'Direct chat', group: 'Group chat', unknown: 'Unknown', notConfigured: 'Not configured', notSet: 'Not set', targetPrefix: 'target',
       sentPrefix: 'sent', connectionPrefix: 'connection', secondsAgo: '{n}s ago', minutesAgo: '{n}m ago', hoursAgo: '{n}h ago', daysAgo: '{n}d ago',
       botsTitle: 'Bot connections', refreshConnections: 'Refresh connections', connCount: '{n} connection(s)',
@@ -481,6 +597,8 @@
       qrStatusInit: 'Waiting for scan…', qrStatusPending: 'Scanned, confirm on your phone…', qrStatusSuccess: 'Scan succeeded; fill in connection details', qrStatusExpired: 'QR code expired; generate a new one', qrStatusCancel: 'Scan cancelled', qrStatusFail: 'Scan failed; generate a new code', qrStatusError: 'Status check failed',
       qrRemain: 'About {n}s remaining', qrNoSession: 'QR session missing or expired', qrSuccessPill: 'Scan succeeded', qrBotIdLabel: 'BotID', qrSave: 'Save and connect', qrNeedName: 'Connection name is required',
       connNameLabel: 'Connection name', connNamePh: 'e.g. Dev assistant', targetPh: 'default-agent / bot:my-bot / dispatch:id',
+      connAvatarLabel: 'Bot avatar', connAvatarPh: 'Local image path, or click Choose image', connAvatarHint: 'png/jpg/gif/webp/bmp · ≤4MB · square image recommended', chooseImage: 'Choose image',
+      avatarInvalid: 'Avatar unavailable', avatarUploading: 'Saving image…', avatarUploadFailed: 'Failed to save image: {error}', avatarTooLarge: 'Image exceeds 4MB', avatarPickFailed: 'Failed to pick image: {error}',
       manualSummaryAdd: 'Add a bot connection manually', manualSummaryEdit: 'Edit connection: {name}', manualBotIdLabel: 'BotID', manualBotIdPh: 'BotID from WeCom admin', manualSecretLabel: 'Secret', manualSecretAddPh: 'Secret from WeCom admin (required)', manualSecretEditPh: 'Leave empty to keep current secret', manualEnabled: 'Enabled and connect after saving', manualSave: 'Save connection',
       configTitle: 'Configuration', configSave: 'Save changes', configSaved: 'Configuration saved', cfgDirty: 'Unsaved changes',
       configHint: 'Tune dispatch targets, language and runtime settings. Saved changes apply to new messages.',
@@ -509,12 +627,39 @@
   var state = {
     tab: 'messages', filter: 'all', query: '',
     status: null, messages: [], connections: [], config: null,
+    activeChatId: null, details: {}, attCache: {}, avatarCache: {}, lastChatCount: -1, scrollChat: false, renderedChatId: null,
+    lastStatusJson: '', lastMessagesJson: '', msgRenderSig: '', chatDrafts: {},
     editingId: null, addMode: 'qr', qr: null, qrTimer: null, busy: false,
     refreshedAt: Date.now(), hint: '', orcaLocale: (api && api.locale) || (navigator && navigator.language) || 'en'
   };
 
   function $(id) { return document.getElementById(id); }
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+  function base64ToBlobUrl(base64, mime) {
+    try {
+      var binary = atob(base64);
+      var len = binary.length;
+      var bytes = new Uint8Array(len);
+      for (var i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mime || 'application/octet-stream' }));
+    } catch (e) {
+      return '';
+    }
+  }
+  function dataUrlToBlobUrl(dataUrl) {
+    var comma = String(dataUrl || '').indexOf(',');
+    if (comma < 0) return '';
+    var mime = (String(dataUrl).slice(5, comma) || 'application/octet-stream').split(';')[0];
+    return base64ToBlobUrl(String(dataUrl).slice(comma + 1), mime);
+  }
+  var renderTimer = null;
+  function scheduleRenderMessages() {
+    if (renderTimer) return;
+    renderTimer = setTimeout(function () {
+      renderTimer = null;
+      renderMessages();
+    }, 40);
+  }
   function normalizeLang(value) {
     var raw = String(value == null ? '' : value).trim().toLowerCase();
     if (raw === 'zh' || raw.indexOf('zh-') === 0 || raw.indexOf('zh_') === 0 || raw === 'chinese' || raw === '中文') return 'zh';
@@ -547,7 +692,8 @@
     var paths = {
       check: '<path d="M20 6 9 17l-5-5"/>',
       warn: '<path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/>',
-      sync: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>'
+      sync: '<path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/>',
+      back: '<path d="m15 18-6-6 6-6"/>'
     };
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || '') + '</svg>';
   }
@@ -618,11 +764,35 @@
       req('wecom.status').catch(function () { return null; }),
       req('wecom.messages').catch(function () { return null; })
     ]).then(function (vals) {
-      if (vals[0]) state.status = vals[0];
-      if (vals[1]) state.messages = vals[1].messages || [];
+      var changed = false;
+      if (vals[0]) {
+        var sj = JSON.stringify(vals[0]);
+        if (sj !== state.lastStatusJson) {
+          state.status = vals[0];
+          state.lastStatusJson = sj;
+          changed = true;
+        }
+      }
+      if (vals[1] && Array.isArray(vals[1].messages)) {
+        var mj = JSON.stringify(vals[1].messages);
+        if (mj !== state.lastMessagesJson) {
+          state.messages = vals[1].messages;
+          state.lastMessagesJson = mj;
+          changed = true;
+        }
+      }
       state.refreshedAt = Date.now();
-      if (loadConfig) return loadConnectionsAndConfig(true).then(function () { renderAll(); });
-      renderAll();
+      if (loadConfig) {
+        req('wecom.chats.refresh').catch(function () { return null; });
+        return loadConnectionsAndConfig(true).then(function () { renderAll(); hydrateActiveChat(); });
+      }
+      if (changed) {
+        renderHeader();
+        renderMessages();
+      } else {
+        updateMessagesFooter();
+      }
+      hydrateActiveChat();
     }).catch(function (e) {
       showBanner($('banner'), t('loadStatusFailed', { error: e && e.message ? e.message : String(e) }), 'err');
     });
@@ -760,7 +930,7 @@
     }
   }
 
-  // ---------- messages ----------
+  // ---------- messages (conversation view) ----------
   function inFilter(item) {
     if (state.filter === 'delivered') return item.state === 'delivered';
     if (state.filter === 'failed') return item.state === 'failed';
@@ -769,7 +939,29 @@
   function matches(item) {
     var q = String(state.query || '').trim().toLowerCase();
     if (!q) return true;
-    return [item.msgId, item.who, item.where, item.state, item.target, item.connection, item.summary, item.note, item.parts].join(' ').toLowerCase().indexOf(q) >= 0;
+    var d = state.details && state.details[item.msgId];
+    var attNames = (Array.isArray(item.attachments) ? item.attachments : []).map(function (a) { return (a && a.name) || ''; }).join(' ');
+    return [item.msgId, item.chatId, item.who, item.where, item.state, item.target, item.connection, item.summary, item.content, item.reply, item.progress, d && d.reply, item.note, item.parts, attNames].join(' ').toLowerCase().indexOf(q) >= 0;
+  }
+  function formatTime(at) {
+    if (!at) return '';
+    try { return new Date(at).toLocaleString(lang() === 'zh' ? 'zh-CN' : 'en-US'); } catch (e) { return String(at); }
+  }
+  function formatClockTime(at) {
+    if (!at) return '';
+    try {
+      return new Date(at).toLocaleTimeString(lang() === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return ''; }
+  }
+  function connectionText(value) {
+    var raw = String(value || '').trim();
+    if (!raw) return '';
+    if (raw === '环境凭据' || raw === 'Environment credentials' || raw === 'Env credentials') return t('envCredentials');
+    return raw;
+  }
+  function metaPair(label, html) {
+    if (!html) return '';
+    return '<dt>' + esc(label) + '</dt><dd>' + html + '</dd>';
   }
   function stateText(value) {
     if (value === 'delivered') return t('stateDelivered');
@@ -778,49 +970,584 @@
     if (value === 'retried') return t('stateRetried');
     return String(value || '');
   }
-  function renderMessages() {
-    var all = state.messages || [];
-    var ok = all.filter(function (m) { return m.state === 'delivered'; }).length;
-    var bad = all.filter(function (m) { return m.state === 'failed'; }).length;
-    $('tabMsgCount').textContent = all.length ? '(' + all.length + ')' : '';
-    $('cntAll').textContent = '(' + all.length + ')';
-    $('cntOk').textContent = '(' + ok + ')';
-    $('cntBad').textContent = '(' + bad + ')';
-    Array.prototype.forEach.call(document.querySelectorAll('.msgtab'), function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-filter') === state.filter);
-    });
-    var shown = all.filter(function (m) { return inFilter(m) && matches(m); });
-    if (!shown.length) {
-      var q = String(state.query || '').trim();
-      var title = q ? t('emptySearch') : (state.filter === 'failed' ? t('emptyFailed') : state.filter === 'delivered' ? t('emptyDelivered') : t('emptyAll'));
-      var desc = q ? t('emptyDescSearch') : t('emptyDesc');
-      $('msgList').innerHTML = '<div class="empty"><b>' + esc(title) + '</b>' + esc(desc) + '</div>';
-    } else {
-      $('msgList').innerHTML = shown.map(function (m) {
-        var cls = m.state === 'failed' ? 'fail' : m.state === 'delivered' ? 'ok' : 'wait';
-        var icon = m.state === 'failed' ? svgIcon('warn') : m.state === 'delivered' ? svgIcon('check') : svgIcon('sync');
-        var meta = [];
-        if (m.connection) {
-          var cn = String(m.connection);
-          meta.push(cn === '环境凭据' || cn === 'Environment credentials' || cn === 'Env credentials' ? t('envCredentials') : cn);
-        }
-        if (m.where) meta.push(whereText(m.where));
-        if (m.who) meta.push(whoText(m.who));
-        meta.push(stateText(m.state));
-        meta.push(ago(m.updatedAt || m.at));
-        meta.push('→ ' + targetText(m.target));
-        var sub = meta.join(' · ') + (m.note ? ' · ' + noteText(m.note) : '');
-        var titleText = summaryText(m.summary || '');
-        return '<div class="msg ' + (m.state === 'failed' ? 'failed' : '') + '">' +
-          '<span class="ico ' + cls + '">' + icon + '</span>' +
-          '<div class="body"><div class="title" title="' + esc(titleText) + '">' + esc(titleText || '(empty message)') + '</div>' +
-          '<div class="sub" title="' + esc(sub) + '">' + esc(sub) + '</div></div>' +
-        '</div>';
-      }).join('');
+  function shortId(value) {
+    var raw = String(value || '').trim();
+    if (!raw) return '';
+    if (raw.length <= 14) return raw;
+    return raw.slice(0, 7) + '…' + raw.slice(-4);
+  }
+  function senderLabelOf(value) {
+    var raw = String(value || '').trim();
+    if (!raw || raw === '未知' || raw === 'Unknown') return t('unknown');
+    return raw;
+  }
+  function connectionByMessage(m) {
+    var list = state.connections || [];
+    var id = String((m && m.connectionId) || '');
+    var name = String((m && m.connection) || '');
+    var i;
+    var c;
+    if (id) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i].id === id) return list[i];
+      }
     }
+    for (i = 0; i < list.length; i++) {
+      c = list[i];
+      if (c.name === name || connectionText(c.name) === connectionText(name)) return c;
+    }
+    if (name === '环境凭据' || name === 'Environment credentials' || name === 'Env credentials' || name === t('envCredentials')) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i].source === 'env') return list[i];
+      }
+    }
+    return null;
+  }
+  function botInfoOf(m) {
+    var conn = connectionByMessage(m);
+    var name = (m && m.botName) || connectionText((m && m.connection) || '') || (conn && connectionText(conn.name)) || t('wecomBotLabel');
+    var botId = (m && m.botId) || (conn && conn.botIdMasked) || '';
+    var avatarPath = (m && m.botAvatar) || (conn && conn.avatar) || '';
+    return { name: name, id: botId, avatarPath: avatarPath };
+  }
+  function ensureAvatar(path) {
+    var key = String(path || '').trim();
+    if (!key) return null;
+    var cached = state.avatarCache[key];
+    if (cached && (cached.loading || cached.loaded)) return cached;
+    state.avatarCache[key] = { loading: true, loaded: false, dataUrl: '', error: '' };
+    req('wecom.connection.avatar', { path: key }).then(function (res) {
+      var ok = !!(res && res.ok && res.dataUrl);
+      var blobUrl = ok ? dataUrlToBlobUrl(res.dataUrl) : '';
+      state.avatarCache[key] = { loading: false, loaded: true, dataUrl: blobUrl, error: ok ? '' : ((res && res.error) || t('avatarInvalid')) };
+      renderConnections();
+      scheduleRenderMessages();
+      refreshAvatarPreviews();
+    }).catch(function (e) {
+      state.avatarCache[key] = { loading: false, loaded: true, dataUrl: '', error: e && e.message ? e.message : String(e) };
+      renderConnections();
+      scheduleRenderMessages();
+      refreshAvatarPreviews();
+    });
+    return state.avatarCache[key];
+  }
+  function avatarHtml(name, avatarPath, extraClass, title, colored) {
+    var path = String(avatarPath || '').trim();
+    if (path) {
+      var cached = ensureAvatar(path);
+      if (cached && cached.dataUrl) {
+        return '<img class="chat-avatar avatar-img' + (extraClass ? ' ' + extraClass : '') + '" src="' + esc(cached.dataUrl) + '" alt="' + esc(name) + '" title="' + esc(title || name) + '">';
+      }
+    }
+    return '<span class="chat-avatar' + (extraClass ? ' ' + extraClass : '') + '"' + (title ? ' title="' + esc(title) + '"' : '') + (colored ? avatarStyle(colored) : '') + '>' + esc(avatarChar(name)) + '</span>';
+  }
+  function senderNameOf(m) {
+    var chatName = String((m && m.chatName) || '').trim();
+    var where = String((m && m.where) || '');
+    var isGroup = where === '群聊' || where === 'Group chat' || /^group/i.test(where);
+    if (!isGroup && chatName) return chatName;
+    return senderLabelOf(m && m.who);
+  }
+  function formatSize(bytes) {
+    var n = Number(bytes || 0);
+    if (!n) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1024 / 1024).toFixed(1) + ' MB';
+  }
+  function attachmentKindText(kind) {
+    if (kind === 'image') return t('attImage');
+    if (kind === 'video') return t('attVideo');
+    if (kind === 'audio') return t('attAudio');
+    return t('attFile');
+  }
+  function avatarChar(name) {
+    var raw = String(name || '').trim();
+    var m = raw.match(/[A-Za-z0-9\u4e00-\u9fff]/);
+    return (m ? m[0] : raw.slice(0, 1) || '?').toUpperCase();
+  }
+  function avatarStyle(name) {
+    var raw = String(name || '');
+    var hash = 0;
+    for (var i = 0; i < raw.length; i++) hash = (hash * 31 + raw.charCodeAt(i)) % 360;
+    return ' style="background:hsl(' + hash + ' 48% 42%);color:#fff"';
+  }
+  function conversationId(m) {
+    return String(m.chatId || m.msgId || '');
+  }
+  function conversationEntries(chatId) {
+    return (state.messages || []).filter(function (m) { return conversationId(m) === chatId; });
+  }
+  function replyTextOf(m) {
+    var d = state.details && state.details[m.msgId];
+    return m.reply || (d && d.reply) || '';
+  }
+  function buildConversations() {
+    var map = {};
+    var order = [];
+    (state.messages || []).forEach(function (m) {
+      var id = conversationId(m);
+      if (!map[id]) { map[id] = []; order.push(id); }
+      map[id].push(m);
+    });
+    return order.map(function (id) {
+      var entries = map[id].slice().sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+      var latest = entries[entries.length - 1];
+      return {
+        id: id,
+        entries: entries,
+        latest: latest,
+        latestAt: latest.updatedAt || latest.at || 0,
+        failed: entries.some(function (m) { return m.state === 'failed'; })
+      };
+    }).sort(function (a, b) { return b.latestAt - a.latestAt; });
+  }
+  function conversationName(conv) {
+    var latest = conv.latest || {};
+    var chatName = String(latest.chatName || '').trim();
+    if (chatName) return chatName;
+    var where = whereText(latest.where || '');
+    if (where === t('group') || /^group/i.test(String(latest.where || ''))) return t('group') + ' · ' + shortId(conv.id);
+    return senderLabelOf(latest.who);
+  }
+  function conversationPreview(conv) {
+    var m = conv.latest || {};
+    var reply = replyTextOf(m);
+    var text = reply ? t('replyPrefix') + reply
+      : (m.progress ? t('thinkingLabel') + ' · ' + m.progress : summaryText(m.content || m.summary || ''));
+    return String(text || '').replace(/\s+/g, ' ').trim();
+  }
+  function conversationMatches(conv) {
+    var q = String(state.query || '').trim().toLowerCase();
+    if (!q) return true;
+    if (conversationName(conv).toLowerCase().indexOf(q) >= 0) return true;
+    if (String(conv.id || '').toLowerCase().indexOf(q) >= 0) return true;
+    return conv.entries.some(function (m) { return matches(m); });
+  }
+  function conversationInFilter(conv) {
+    if (state.filter === 'failed') return !!conv.failed;
+    if (state.filter === 'delivered') return !conv.failed;
+    return true;
+  }
+  function renderMetaDetails(m) {
+    var rows = '';
+    rows += metaPair(t('detailTime'), esc(formatTime(m.at)));
+    rows += metaPair(t('detailReplyTime'), esc(formatTime(m.replyAt)));
+    rows += metaPair(t('detailWhere'), esc(whereText(m.where)));
+    var senderName = senderNameOf(m);
+    var senderFull = senderLabelOf(m.who);
+    rows += metaPair(t('detailSender'), esc(senderName === senderFull ? senderFull : senderName + ' (' + senderFull + ')'));
+    rows += metaPair(t('detailTarget'), esc(targetText(m.target)));
+    rows += metaPair(t('wecomBotLabel'), esc(botInfoOf(m).name + (botInfoOf(m).id ? ' (' + botInfoOf(m).id + ')' : '')));
+    rows += metaPair(t('detailConnection'), esc(connectionText(m.connection)));
+    rows += metaPair(t('detailState'), esc(stateText(m.state)));
+    rows += metaPair(t('detailType'), esc(m.msgtype));
+    rows += metaPair(t('detailParts'), esc(m.parts));
+    rows += metaPair(t('detailNote'), esc(noteText(m.note)));
+    rows += metaPair(t('progressLabel'), esc(m.progress || ''));
+    rows += metaPair(t('detailMediaErrors'), esc((m.mediaErrors || []).join('; ')));
+    rows += metaPair(t('detailChatId'), '<code class="mono">' + esc(m.chatId) + '</code>');
+    rows += metaPair(t('detailMsgId'), '<code class="mono">' + esc(m.msgId) + '</code>');
+    if (!rows) return '';
+    return '<details class="chat-detail"><summary>' + esc(t('chatDetailToggle')) + '</summary><dl class="md-meta">' + rows + '</dl></details>';
+  }
+  function renderConversationList(convs) {
+    return '<div class="chat-list">' + convs.map(function (conv) {
+      var name = conversationName(conv);
+      var preview = conversationPreview(conv);
+      var failed = conv.failed ? '<span class="chat-badge">' + esc(t('stateFailed')) + '</span>' : '';
+      var bot = botInfoOf(conv.latest);
+      var whereLabel = whereText((conv.latest || {}).where || '');
+      var directSameId = (whereLabel === t('dm') || /^(dm|direct)/i.test(String((conv.latest || {}).where || ''))) && conv.id === String((conv.latest || {}).who || '');
+      var placeMeta = directSameId ? whereLabel : whereLabel + ' · ' + shortId(conv.id);
+      return '<div class="chat-row-item" data-chat-id="' + esc(conv.id) + '" role="button" tabindex="0">' +
+        '<span class="chat-avatar"' + avatarStyle(name) + '>' + esc(avatarChar(name)) + '</span>' +
+        '<div class="chat-row-main">' +
+          '<div class="chat-row-top"><span class="chat-row-name" title="' + esc(name) + '">' + esc(name) + '</span>' + failed +
+            '<span class="chat-row-time">' + esc(ago(conv.latestAt)) + '</span></div>' +
+          '<div class="chat-row-preview">' + esc(preview || '(empty message)') + '</div>' +
+          '<div class="chat-row-meta"><span>' + esc(t('chatCount', { n: conv.entries.length })) + '</span><span>' + esc(placeMeta) + '</span><span>' + esc(t('wecomBotLabel')) + ' ' + esc(bot.name) + (bot.id ? ' (' + esc(bot.id) + ')' : '') + '</span></div>' +
+        '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+  }
+  function attKey(msgId, name) {
+    return String(msgId || '') + '\u0000' + String(name || '');
+  }
+  function ensureAttachment(msgId, name) {
+    var key = attKey(msgId, name);
+    var cached = state.attCache[key];
+    if (cached && (cached.loading || cached.loaded)) return;
+    state.attCache[key] = { loading: true, loaded: false, dataUrl: '', error: '', tooLarge: false };
+    req('wecom.attachment.get', { msgId: msgId, name: name }).then(function (res) {
+      var ok = !!(res && res.ok && res.dataBase64);
+      var blobUrl = ok ? base64ToBlobUrl(res.dataBase64, res.mime) : '';
+      state.attCache[key] = {
+        loading: false,
+        loaded: true,
+        dataUrl: blobUrl,
+        error: ok ? '' : ((res && res.error) || t('attachmentReadFailed')),
+        tooLarge: !!(res && res.tooLarge)
+      };
+      scheduleRenderMessages();
+    }).catch(function (e) {
+      state.attCache[key] = { loading: false, loaded: true, dataUrl: '', error: e && e.message ? e.message : String(e), tooLarge: false };
+      scheduleRenderMessages();
+    });
+  }
+  function loadImageAttachments(msgId, attachments) {
+    (attachments || []).forEach(function (att) {
+      if (att && att.kind === 'image' && !att.error && att.name) ensureAttachment(msgId, att.name);
+    });
+  }
+  function trimLinkTail(value) {
+    var v = String(value || '');
+    var tail = '';
+    while (v.length && /[.,;!?，。；：、）)\]】"'`]/.test(v[v.length - 1])) {
+      tail = v[v.length - 1] + tail;
+      v = v.slice(0, -1);
+    }
+    return [v, tail];
+  }
+  function renderRichText(text) {
+    var raw = String(text || '');
+    if (!raw) return '';
+    var out = '';
+    var idx = 0;
+    var pathStart = '(?:~\\/|\\/(?:Users|home|tmp|var|opt|private|Volumes|etc|usr)\\/)';
+    var re = new RegExp(
+      '\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+|file:\\/\\/[^\\s)]+)\\)' +
+      '|(https?:\\/\\/[^\\s<>"\'`]+|file:\\/\\/[^\\s<>"\'`]+)' +
+      '|`(' + pathStart + '[^`\\s]+)`' +
+      '|(' + pathStart + '[^\\s<>"\'`]+)',
+      'g'
+    );
+    var m;
+    while ((m = re.exec(raw)) !== null) {
+      var start = m.index;
+      if (m[5] && start > 0 && !/[\s(（\[【"'`:：，；、=]/.test(raw[start - 1])) {
+        re.lastIndex = start + 1;
+        continue;
+      }
+      out += esc(raw.slice(idx, start));
+      if (m[1] && m[2]) {
+        out += '<a href="#" class="chat-link" data-open-url="' + esc(m[2]) + '">' + esc(m[1]) + '</a>';
+      } else if (m[3]) {
+        var u3 = trimLinkTail(m[3]);
+        out += '<a href="#" class="chat-link" data-open-url="' + esc(u3[0]) + '">' + esc(u3[0]) + '</a>' + esc(u3[1]);
+      } else if (m[4] || m[5]) {
+        var p = trimLinkTail(m[4] || m[5]);
+        out += '<a href="#" class="chat-link chat-path" data-open-path="' + esc(p[0]) + '">' + esc(p[0]) + '</a>' + esc(p[1]);
+      }
+      idx = re.lastIndex;
+    }
+    out += esc(raw.slice(idx));
+    return out;
+  }
+  function renderAttachments(m) {
+    var d = state.details[m.msgId] || null;
+    var list = d && Array.isArray(d.attachments) && d.attachments.length
+      ? d.attachments
+      : (Array.isArray(m.attachments) ? m.attachments : []);
+    if (!list.length) return '';
+    return '<div class="chat-atts">' + list.map(function (att) {
+      var name = String((att && att.name) || '');
+      var kind = String((att && att.kind) || 'file');
+      if (att && att.error) {
+        return '<div class="chat-att-box fail"><div class="chat-att-info"><div class="chat-att-name">' + esc(name || attachmentKindText(kind)) + '</div><div class="chat-att-meta">' + esc(att.error) + '</div></div></div>';
+      }
+      var cached = state.attCache[attKey(m.msgId, name)];
+      if (kind === 'image') {
+        if (cached && cached.dataUrl) {
+          var imgOpen = att.path ? ' data-open-path="' + esc(att.path) + '"' : '';
+          return '<img class="chat-img" src="' + esc(cached.dataUrl) + '" alt="' + esc(name) + '" title="' + esc(name) + '"' + imgOpen + '>';
+        }
+        if (cached && cached.error) return '<div class="chat-att-box fail"><div class="chat-att-info"><div class="chat-att-name">' + esc(name) + '</div><div class="chat-att-meta">' + esc(cached.error) + '</div></div></div>';
+        return '<div class="chat-att-placeholder">' + esc(t('attachmentLoading')) + (name ? ' · ' + esc(name) : '') + '</div>';
+      }
+      var meta = [formatSize(att && att.size), attachmentKindText(kind)].filter(Boolean).join(' · ');
+      return '<div class="chat-att-box"><div class="chat-att-info"><div class="chat-att-name">' + esc(name || kind) + '</div><div class="chat-att-meta">' + esc(meta) + '</div></div>' +
+        (att.path ? '<button type="button" class="chat-att-save" data-open-path="' + esc(att.path) + '">' + esc(t('openFile')) + '</button>' : '') +
+        '<button type="button" class="chat-att-save" data-att-save="' + esc(name) + '" data-att-msg="' + esc(m.msgId) + '">' + esc(t('attachmentSave')) + '</button></div>';
+    }).join('') + '</div>';
+  }
+  function renderChatThread(conv) {
+    var entries = conv.entries;
+    var latest = conv.latest || {};
+    var name = conversationName(conv);
+    var whereLabel = whereText(latest.where || '');
+    var bot = botInfoOf(latest);
+    var directSameId = (whereLabel === t('dm') || /^(dm|direct)/i.test(String(latest.where || ''))) && conv.id === String(latest.who || '');
+    var subParts = [];
+    if (whereLabel) subParts.push(esc(whereLabel));
+    if (!directSameId) subParts.push('<code class="mono">' + esc(conv.id) + '</code>');
+    var sub = subParts.join(' · ');
+    var botLine = esc(t('wecomBotLabel')) + ': ' + esc(bot.name) + (bot.id ? ' (<code class="mono">' + esc(bot.id) + '</code>)' : '');
+    var html = '<div class="chat-view">' +
+      '<div class="chat-head">' +
+        '<button class="ghost back" type="button" data-chat-act="back" title="' + esc(t('chatBack')) + '" aria-label="' + esc(t('chatBack')) + '">' + svgIcon('back') + '</button>' +
+        avatarHtml(bot.name, bot.avatarPath, '', bot.name, '') +
+        '<div class="chat-head-title"><div class="chat-head-name" title="' + esc(name) + '">' + esc(name) + '</div>' +
+        '<div class="chat-head-sub">' + sub + '</div>' +
+        '<div class="chat-head-sub">' + botLine + '</div></div>' +
+      '</div><div class="chat-thread">';
+    if (!entries.length) {
+      html += '<div class="empty"><b>' + esc(t('emptyAll')) + '</b></div>';
+    } else {
+      var lastAt = 0;
+      entries.forEach(function (m) {
+        var at = m.at || 0;
+        if (!lastAt || Math.abs(at - lastAt) > 5 * 60 * 1000) html += '<div class="chat-time">' + esc(formatTime(at)) + '</div>';
+        lastAt = at;
+        var content = summaryText(m.content || m.summary || '');
+        var d = state.details[m.msgId] || null;
+        var reply = replyTextOf(m);
+        var sender = senderNameOf(m);
+        var senderFull = senderLabelOf(m.who);
+        var target = targetText(m.target);
+        var bot = botInfoOf(m);
+        var isManual = m.msgtype === 'manual' || m.parts === 'manual';
+        if (!isManual) {
+          html += '<div class="chat-msg out">' +
+            '<span class="chat-avatar"' + avatarStyle(sender) + ' title="' + esc(senderFull) + '">' + esc(avatarChar(sender)) + '</span>' +
+            '<div class="chat-msg-col">' +
+              '<div class="chat-msg-meta" title="' + esc(senderFull) + '">' + esc(t('senderLabel')) + ': ' + esc(sender) + ' · ' + esc(formatClockTime(at)) + '</div>' +
+              '<div class="chat-bubble out">' + renderRichText(content || '—') + '</div>' +
+              renderAttachments(m) +
+              (m.state === 'failed' && m.note ? '<div class="chat-note fail">' + esc(noteText(m.note)) + '</div>' : '') +
+            '</div></div>';
+        }
+        html += '<div class="chat-msg in">' +
+          avatarHtml(bot.name, bot.avatarPath, 'bot', bot.name, '') +
+          '<div class="chat-msg-col">' +
+            '<div class="chat-msg-meta">' + esc(t('wecomBotLabel')) + ': ' + esc(bot.name) + (bot.id ? ' (' + esc(bot.id) + ')' : '') + ((m.replyAt || (m.progress ? m.updatedAt : 0)) ? ' · ' + esc(formatClockTime(m.replyAt || m.updatedAt)) : '') + '</div>' +
+            '<div class="chat-role">' + esc(t('roleLabel')) + ': <b>' + esc(target) + '</b></div>';
+        if (reply) html += '<div class="chat-bubble in">' + renderRichText(reply) + '</div>';
+        else if (m.progress) html += '<div class="chat-progress-label">' + esc(t('thinkingLabel')) + ' ›</div><div class="chat-bubble in progress">' + renderRichText(m.progress) + '</div>';
+        else if (d && d.loading) html += '<div class="chat-bubble system">' + esc(t('detailLoading')) + '</div>';
+        else if (d && d.error) html += '<div class="chat-bubble system fail">' + esc(t('detailLoadFailed', { error: d.error })) + '</div>';
+        else if (m.state === 'failed') html += '<div class="chat-bubble system fail">' + esc(t('chatFailedNoReply')) + '</div>';
+        else if (m.state === 'processing') html += '<div class="chat-bubble system">' + esc(t('chatWaitingReply')) + '</div>';
+        else html += '<div class="chat-bubble system">' + esc(t('chatNoReply')) + '</div>';
+        html += renderMetaDetails(m);
+        html += '</div></div>';
+      });
+    }
+    html += '</div></div>';
+    return html;
+  }
+  function updateMessagesFooter() {
     $('updatedAt').textContent = t('updatedAgo', { time: ago(state.refreshedAt) });
     $('hintText').textContent = state.hint || t('hintReply');
     $('btnClear').disabled = state.busy;
+  }
+  function messagesRenderSignature() {
+    return JSON.stringify({
+      l: lang(),
+      a: state.activeChatId,
+      f: state.filter,
+      q: state.query,
+      m: state.messages,
+      d: state.details,
+      ac: state.attCache,
+      av: state.avatarCache,
+      c: state.connections
+    });
+  }
+  function renderMessages(force) {
+    var sig = messagesRenderSignature();
+    if (!force && sig === state.msgRenderSig) {
+      updateMessagesFooter();
+      return;
+    }
+    state.msgRenderSig = sig;
+    var convs = buildConversations();
+    var totalChats = convs.length;
+    var okChats = convs.filter(function (c) { return !c.failed; }).length;
+    var badChats = convs.filter(function (c) { return !!c.failed; }).length;
+    $('tabMsgCount').textContent = totalChats ? '(' + totalChats + ')' : '';
+    $('cntAll').textContent = '(' + totalChats + ')';
+    $('cntOk').textContent = '(' + okChats + ')';
+    $('cntBad').textContent = '(' + badChats + ')';
+    Array.prototype.forEach.call(document.querySelectorAll('.msgtab'), function (btn) {
+      btn.classList.toggle('active', btn.getAttribute('data-filter') === state.filter);
+    });
+    var active = null;
+    if (state.activeChatId) {
+      convs.forEach(function (c) { if (c.id === state.activeChatId) active = c; });
+      if (!active) state.activeChatId = null;
+    }
+    $('msgToolbar').classList.toggle('hidden', !!active);
+    $('chatComposer').classList.toggle('hidden', !active);
+    if (active) {
+      var prevThread = document.querySelector('.chat-thread');
+      var prevTop = prevThread ? prevThread.scrollTop : 0;
+      var prevAtBottom = prevThread ? prevThread.scrollHeight - prevThread.clientHeight - prevTop < 24 : true;
+      var sameChat = state.renderedChatId === active.id;
+      var needBottom = !sameChat || state.scrollChat || state.lastChatCount !== active.entries.length;
+      $('msgList').innerHTML = renderChatThread(active);
+      $('msgList').scrollTop = 0;
+      state.renderedChatId = active.id;
+      state.lastChatCount = active.entries.length;
+      state.scrollChat = false;
+      if (needBottom || (sameChat && prevAtBottom)) {
+        setTimeout(function () {
+          var thread = document.querySelector('.chat-thread');
+          if (thread) thread.scrollTop = thread.scrollHeight;
+        }, 0);
+      } else if (sameChat) {
+        var restoreTop = prevTop;
+        setTimeout(function () {
+          var thread = document.querySelector('.chat-thread');
+          if (thread) thread.scrollTop = Math.min(restoreTop, Math.max(0, thread.scrollHeight - thread.clientHeight));
+        }, 0);
+      }
+    } else {
+      state.renderedChatId = null;
+      var shown = convs.filter(function (c) { return conversationInFilter(c) && conversationMatches(c); });
+      if (!shown.length) {
+        var q = String(state.query || '').trim();
+        var title = q ? t('emptySearch') : (state.filter === 'failed' ? t('emptyFailed') : state.filter === 'delivered' ? t('emptyDelivered') : t('emptyAll'));
+        var desc = q ? t('emptyDescSearch') : t('emptyDesc');
+        $('msgList').innerHTML = '<div class="empty"><b>' + esc(title) + '</b>' + esc(desc) + '</div>';
+      } else {
+        $('msgList').innerHTML = renderConversationList(shown);
+      }
+    }
+    updateMessagesFooter();
+  }
+  function ensureMessageDetail(m) {
+    var id = m.msgId;
+    var d = state.details[id];
+    if (d && (d.loading || (d.loaded && !d.error))) return;
+    state.details[id] = { loading: true, loaded: false, reply: '', error: '' };
+    scheduleRenderMessages();
+    req('wecom.message.detail', { msgId: id }).then(function (res) {
+      var ok = !res || res.ok !== false;
+      var error = ok ? '' : (res && res.error) || '';
+      var reply = ok && res ? String(res.reply || '') : '';
+      var attachments = ok && res && Array.isArray(res.attachments) ? res.attachments : [];
+      state.details[id] = { loading: false, loaded: true, reply: reply, error: error, attachments: attachments };
+      if (ok && res) {
+        var item = null;
+        (state.messages || []).forEach(function (x) { if (x.msgId === id) item = x; });
+        if (item) {
+          if (res.content && !item.content) item.content = res.content;
+          if (reply) { item.reply = reply; if (res.replyAt) item.replyAt = res.replyAt; }
+          if (attachments.length) item.attachments = attachments;
+          if (res.chatName && !item.chatName) item.chatName = res.chatName;
+          if (res.chatType && !item.chatType) item.chatType = res.chatType;
+          if (res.botName && !item.botName) item.botName = res.botName;
+          if (res.botAvatar && !item.botAvatar) item.botAvatar = res.botAvatar;
+        }
+      }
+      loadImageAttachments(id, attachments);
+      scheduleRenderMessages();
+    }).catch(function (e) {
+      state.details[id] = { loading: false, loaded: true, reply: '', error: e && e.message ? e.message : String(e) };
+      scheduleRenderMessages();
+    });
+  }
+  function hydrateActiveChat() {
+    if (!state.activeChatId) return;
+    conversationEntries(state.activeChatId).forEach(function (m) { ensureMessageDetail(m); });
+  }
+  function syncChatDraft() {
+    if (state.activeChatId && $('chatReplyInput')) {
+      state.chatDrafts[state.activeChatId] = $('chatReplyInput').value;
+    }
+  }
+  function openChat(chatId) {
+    if (!chatId) return;
+    syncChatDraft();
+    state.activeChatId = chatId;
+    state.query = '';
+    state.lastChatCount = -1;
+    state.scrollChat = true;
+    if ($('search')) $('search').value = '';
+    var input = $('chatReplyInput');
+    if (input) input.value = state.chatDrafts[chatId] || '';
+    renderMessages();
+    hydrateActiveChat();
+    if (input) {
+      input.disabled = false;
+      $('btnChatSend').disabled = false;
+    }
+  }
+  function sendChatReply() {
+    var input = $('chatReplyInput');
+    var btn = $('btnChatSend');
+    var chatId = state.activeChatId;
+    var content = String(input && input.value || '').trim();
+    if (!chatId || !content || !input || !btn || btn.disabled) return;
+    btn.disabled = true;
+    input.disabled = true;
+    state.hint = t('replySending');
+    updateMessagesFooter();
+    req('wecom.chat.send', { chatId: chatId, content: content }).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || t('replySendFailed', { error: '' }));
+      state.chatDrafts[chatId] = '';
+      if (state.activeChatId === chatId) input.value = '';
+      state.hint = t('replySent');
+      return refresh(false);
+    }).catch(function (e) {
+      state.hint = t('replySendFailed', { error: e && e.message ? e.message : String(e) });
+      renderMessages();
+    }).then(function () {
+      btn.disabled = false;
+      input.disabled = false;
+      updateMessagesFooter();
+    });
+  }
+  function openUrl(url) {
+    if (!url) return;
+    var shellApi = api && api.shell;
+    if (shellApi && typeof shellApi.openExternal === 'function') {
+      shellApi.openExternal(url).catch(function (e) {
+        state.hint = t('openLinkFailed', { error: e && e.message ? e.message : String(e) });
+        renderMessages();
+      });
+    } else {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+  function openLocalPath(path) {
+    if (!path) return;
+    req('wecom.open.path', { path: path }).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || t('openPathFailed', { error: '' }));
+    }).catch(function (e) {
+      state.hint = t('openPathFailed', { error: e && e.message ? e.message : String(e) });
+      renderMessages();
+    });
+  }
+  function saveAttachment(msgId, name) {
+    if (!msgId || !name) return;
+    req('wecom.attachment.get', { msgId: msgId, name: name }).then(function (res) {
+      if (!res || !res.ok || !res.dataBase64) throw new Error((res && res.error) || t('attachmentReadFailed'));
+      var mime = res.mime || 'application/octet-stream';
+      var filesApi = api && api.files;
+      if (filesApi && typeof filesApi.saveAs === 'function') {
+        var binary = atob(res.dataBase64);
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return filesApi.saveAs({ suggestedName: res.name || name, mimeType: mime, data: bytes.buffer });
+      }
+      var a = document.createElement('a');
+      a.href = 'data:' + mime + ';base64,' + res.dataBase64;
+      a.download = res.name || name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return { status: 'saved' };
+    }).then(function (result) {
+      if (result && result.status === 'saved') {
+        state.hint = t('attachmentSaved');
+        renderMessages();
+      }
+    }).catch(function (e) {
+      state.hint = t('attachmentSaveFailed', { error: e && e.message ? e.message : String(e) });
+      renderMessages();
+    });
   }
 
   // ---------- bots ----------
@@ -838,6 +1565,7 @@
         : c.lastError ? '<span class="pill err"><i class="dot"></i>' + esc(t('connOffline')) + '</span>'
         : '<span class="pill warn"><i class="dot"></i>' + esc(t('connConnecting')) + '</span>';
       var name = connDisplayName(c) || t('notSet');
+      var avatarHtmlStr = avatarHtml(name, c.avatar, '', name, '');
       var botId = c.botIdMasked || t('notSet');
       var actions = '';
       if (c.connected) {
@@ -849,7 +1577,7 @@
       actions += '<button data-act="edit" data-id="' + esc(c.id) + '">' + esc(t('btnEdit')) + '</button>';
       actions += '<button data-act="delete" data-id="' + esc(c.id) + '" class="danger">' + esc(t('btnDelete')) + '</button>';
       return '<div class="conn" data-id="' + esc(c.id) + '">' +
-        '<div class="top"><span class="name">' + esc(name) + '</span>' + pill +
+        '<div class="top">' + avatarHtmlStr + '<span class="name">' + esc(name) + '</span>' + pill +
           (c.source === 'env' && name !== t('envCredentials') ? '<span class="pill">' + esc(t('envCredentials')) + '</span>' : '') +
           (c.hasSecret ? '' : '<span class="pill err">' + esc(t('missingSecret')) + '</span>') + '</div>' +
         '<div class="meta">' +
@@ -866,6 +1594,8 @@
     state.editingId = null;
     $('mName').value = ''; $('mBotId').value = ''; $('mSecret').value = '';
     $('mTarget').value = (state.config && state.config.orcaTarget) || 'default-agent';
+    $('mAvatar').value = '';
+    refreshAvatarPreviews();
     $('mEnabled').checked = true;
     showBanner($('manualErr'), '', 'err');
     showBanner($('botAddOk'), '', 'ok');
@@ -887,6 +1617,8 @@
     $('mBotId').value = c.botId || '';
     $('mSecret').value = '';
     $('mTarget').value = c.target || '';
+    $('mAvatar').value = c.avatar || '';
+    refreshAvatarPreviews();
     $('mEnabled').checked = !!c.enabled;
     showBanner($('manualErr'), '', 'err');
     showBanner($('botAddOk'), '', 'ok');
@@ -901,6 +1633,7 @@
       botId: $('mBotId').value.trim(),
       secret: $('mSecret').value,
       target: $('mTarget').value.trim(),
+      avatar: $('mAvatar').value.trim(),
       enabled: $('mEnabled').checked
     };
     if (state.editingId) body.id = state.editingId;
@@ -916,6 +1649,69 @@
   }
   function refreshHeaderOnly() {
     return req('wecom.status').then(function (s) { if (s) state.status = s; renderHeader(); }).catch(function () {});
+  }
+  var avatarPreviewTimers = {};
+  var avatarPickTarget = 'mAvatar';
+  function refreshAvatarPreviews() {
+    [['mAvatar', 'mAvatarPreview'], ['qrAvatar', 'qrAvatarPreview']].forEach(function (pair) {
+      var input = $(pair[0]);
+      var box = $(pair[1]);
+      if (!input || !box) return;
+      var path = String(input.value || '').trim();
+      if (!path) { box.innerHTML = '<span class="muted">—</span>'; return; }
+      var cached = state.avatarCache[path];
+      if (cached && cached.dataUrl) {
+        box.innerHTML = '<img src="' + esc(cached.dataUrl) + '" alt="">';
+      } else if (cached && cached.error) {
+        box.textContent = cached.error || t('avatarInvalid');
+      } else {
+        box.textContent = t('loading');
+      }
+    });
+  }
+  function scheduleAvatarPreview(inputId) {
+    if (avatarPreviewTimers[inputId]) clearTimeout(avatarPreviewTimers[inputId]);
+    avatarPreviewTimers[inputId] = setTimeout(function () {
+      var input = $(inputId);
+      if (!input) return;
+      var path = String(input.value || '').trim();
+      if (path) ensureAvatar(path);
+      refreshAvatarPreviews();
+    }, 350);
+  }
+  function handleAvatarFile(file) {
+    if (!file) return;
+    if (file.size > 4 * 1024 * 1024) {
+      var box = $(avatarPickTarget + 'Preview');
+      if (box) box.textContent = t('avatarTooLarge');
+      return;
+    }
+    var input = $(avatarPickTarget);
+    var box = $(avatarPickTarget + 'Preview');
+    if (box) box.textContent = t('avatarUploading');
+    var reader = new FileReader();
+    reader.onload = function () {
+      var dataUrl = String(reader.result || '');
+      var comma = dataUrl.indexOf(',');
+      if (comma < 0) {
+        if (box) box.textContent = t('avatarPickFailed', { error: 'invalid data URL' });
+        return;
+      }
+      var mime = (dataUrl.slice(5, comma) || file.type || 'image/png').toLowerCase();
+      var dataBase64 = dataUrl.slice(comma + 1);
+      req('wecom.connection.avatar.upload', { dataBase64: dataBase64, mime: mime }).then(function (res) {
+        if (!res || !res.ok || !res.path) throw new Error((res && res.error) || t('avatarPickFailed', { error: 'upload failed' }));
+        if (input) input.value = res.path;
+        state.avatarCache[res.path] = { loading: false, loaded: true, dataUrl: dataUrlToBlobUrl(dataUrl), error: '' };
+        refreshAvatarPreviews();
+      }).catch(function (e) {
+        if (box) box.textContent = t('avatarUploadFailed', { error: e && e.message ? e.message : String(e) });
+      });
+    };
+    reader.onerror = function () {
+      if (box) box.textContent = t('avatarPickFailed', { error: 'read error' });
+    };
+    reader.readAsDataURL(file);
   }
   function stopQr() {
     if (state.qrTimer) { clearInterval(state.qrTimer); state.qrTimer = null; }
@@ -996,6 +1792,7 @@
       qrId: state.qr.qrId,
       name: name,
       target: $('qrTarget').value.trim() || (state.config && state.config.orcaTarget) || 'default-agent',
+      avatar: $('qrAvatar').value.trim(),
       enabled: true
     };
     $('btnQrSave').disabled = true;
@@ -1150,10 +1947,50 @@
     req('wecom.clear').then(function (res) {
       if (!res || !res.ok) throw new Error(t('operationFailed', { error: '' }));
       state.messages = [];
+      state.activeChatId = null;
+      state.details = {};
+      state.attCache = {};
       state.hint = t('clearDone');
       renderMessages();
     }).catch(function (e) { showBanner($('banner'), e && e.message ? e.message : String(e), 'err'); })
       .then(function () { $('btnClear').disabled = false; });
+  });
+  $('msgList').addEventListener('click', function (event) {
+    var el = event.target;
+    if (!el || !el.closest) return;
+    var saveBtn = el.closest('[data-att-save]');
+    if (saveBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      saveAttachment(saveBtn.getAttribute('data-att-msg'), saveBtn.getAttribute('data-att-save'));
+      return;
+    }
+    var urlEl = el.closest('[data-open-url]');
+    if (urlEl) {
+      event.preventDefault();
+      event.stopPropagation();
+      openUrl(urlEl.getAttribute('data-open-url'));
+      return;
+    }
+    var pathEl = el.closest('[data-open-path]');
+    if (pathEl) {
+      event.preventDefault();
+      event.stopPropagation();
+      openLocalPath(pathEl.getAttribute('data-open-path'));
+      return;
+    }
+    if (el.closest('[data-chat-act="back"]')) { syncChatDraft(); state.activeChatId = null; state.lastChatCount = -1; state.renderedChatId = null; renderMessages(); $('msgList').scrollTop = 0; return; }
+    var row = el.closest('.chat-row-item[data-chat-id]');
+    if (row) openChat(row.getAttribute('data-chat-id'));
+  });
+  $('msgList').addEventListener('keydown', function (event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    var el = event.target;
+    if (!el || !el.closest) return;
+    var row = el.closest('.chat-row-item[data-chat-id]');
+    if (!row) return;
+    event.preventDefault();
+    openChat(row.getAttribute('data-chat-id'));
   });
   $('btnBotRefresh').addEventListener('click', function () { loadConnectionsAndConfig(); });
   $('btnAddManual').addEventListener('click', function () { beginNewConnection(); });
@@ -1175,6 +2012,34 @@
   ['mName', 'mBotId', 'mSecret', 'mTarget', 'mEnabled'].forEach(function (id) {
     $(id).addEventListener('input', function () { showBanner($('botAddOk'), '', 'ok'); });
     $(id).addEventListener('change', function () { showBanner($('botAddOk'), '', 'ok'); });
+  });
+  ['mAvatar', 'qrAvatar'].forEach(function (id) {
+    $(id).addEventListener('input', function () { scheduleAvatarPreview(id); });
+    $(id).addEventListener('change', function () { scheduleAvatarPreview(id); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-avatar-pick]'), function (btn) {
+    btn.addEventListener('click', function () {
+      avatarPickTarget = btn.getAttribute('data-avatar-pick') || 'mAvatar';
+      var picker = $('avatarFilePicker');
+      if (!picker) return;
+      picker.value = '';
+      picker.click();
+    });
+  });
+  $('avatarFilePicker').addEventListener('change', function () {
+    var picker = $('avatarFilePicker');
+    var file = picker.files && picker.files[0];
+    handleAvatarFile(file);
+  });
+  $('btnChatSend').addEventListener('click', sendChatReply);
+  $('chatReplyInput').addEventListener('input', function () {
+    if (state.activeChatId) state.chatDrafts[state.activeChatId] = $('chatReplyInput').value;
+  });
+  $('chatReplyInput').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      sendChatReply();
+    }
   });
   $('btnQrStart').addEventListener('click', startQr);
   $('btnQrCancel').addEventListener('click', cancelQr);
@@ -1219,16 +2084,29 @@
   if (bridge && typeof bridge.on === 'function') {
     try {
       bridge.on('wecom.changed', function (payload) {
-        if (payload && payload.status) state.status = payload.status;
-        if (payload && Array.isArray(payload.messages)) state.messages = payload.messages;
+        var changed = false;
+        if (payload && payload.status) {
+          var sj = JSON.stringify(payload.status);
+          if (sj !== state.lastStatusJson) { state.status = payload.status; state.lastStatusJson = sj; changed = true; }
+        }
+        if (payload && Array.isArray(payload.messages)) {
+          var mj = JSON.stringify(payload.messages);
+          if (mj !== state.lastMessagesJson) { state.messages = payload.messages; state.lastMessagesJson = mj; changed = true; }
+        }
         state.refreshedAt = Date.now();
-        renderHeader();
-        renderMessages();
+        if (changed) {
+          renderHeader();
+          renderMessages();
+        } else {
+          updateMessagesFooter();
+        }
+        hydrateActiveChat();
       });
     } catch (e) { /* ignore */ }
   }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { syncOrcaLocale(); refresh(false); } });
-  setInterval(function () { if (!document.hidden) { syncOrcaLocale(); refresh(false); } }, 8000);
+  document.addEventListener('visibilitychange', function () { syncOrcaLocale(); refresh(false); });
+  window.addEventListener('focus', function () { syncOrcaLocale(); refresh(false); });
+  setInterval(function () { syncOrcaLocale(); refresh(false); }, 5000);
   resetManual();
   applyStaticI18n();
   syncOrcaLocale();
