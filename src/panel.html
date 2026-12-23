@@ -1132,8 +1132,9 @@
   function conversationPreview(conv) {
     var m = conv.latest || {};
     var reply = replyTextOf(m);
+    var isManual = m.msgtype === 'manual' || m.parts === 'manual' || m.manualReply === true;
     var text = reply
-      ? t('replyPrefix') + reply
+      ? (isManual ? '[' + t('manualReplyTag') + '] ' + reply : t('replyPrefix') + reply)
       : (m.progress ? t('thinkingLabel') + ' · ' + m.progress : summaryText(m.content || m.summary || ''));
     return String(text || '').replace(/\s+/g, ' ').trim();
   }
@@ -1332,9 +1333,10 @@
         var senderFull = senderLabelOf(m.who);
         var target = targetText(m.target);
         var bot = botInfoOf(m);
-        var isManual = m.msgtype === 'manual' || m.parts === 'manual';
+        var skipInbound = m.msgtype === 'manual' || m.parts === 'manual';
+        var isManualReply = skipInbound || m.manualReply === true;
         html += '<div class="chat-exchange">';
-        if (!isManual) {
+        if (!skipInbound) {
           html += '<div class="chat-msg in">' +
             '<span class="chat-avatar"' + avatarStyle(sender) + ' title="' + esc(senderFull) + '">' + esc(avatarChar(sender)) + '</span>' +
             '<div class="chat-msg-col">' +
@@ -1345,20 +1347,22 @@
             '</div></div>';
         }
         var botKey = bot.name + '|' + target;
-        var showBotMeta = botKey !== lastBotKey;
+        var showBotMeta = isManualReply || botKey !== lastBotKey;
         lastBotKey = botKey;
         var botTime = m.replyAt || (m.progress ? m.updatedAt : 0);
         html += '<div class="chat-msg out">' +
           avatarHtml(bot.name, bot.avatarPath, 'bot', bot.name, '') +
           '<div class="chat-msg-col">';
         if (showBotMeta) {
-          html += '<div class="chat-msg-meta" title="' + esc(bot.name + (bot.id ? ' (' + bot.id + ')' : '') + ' · ' + t('roleLabel') + ': ' + target) + '">' +
+          html += '<div class="chat-msg-meta" title="' + esc(bot.name + (bot.id ? ' (' + bot.id + ')' : '') + (isManualReply ? ' · ' + t('manualReplyTag') : ' · ' + t('roleLabel') + ': ' + target)) + '">' +
             '<span class="chat-meta-name">' + esc(bot.name) + '</span>' +
-            '<span class="chat-role-chip">' + esc(target) + '</span>' +
+            (isManualReply
+              ? '<span class="chat-manual-chip">' + esc(t('manualReplyTag')) + '</span>'
+              : '<span class="chat-role-chip">' + esc(target) + '</span>') +
             (botTime ? '<span class="chat-meta-time">' + esc(formatClockTime(botTime)) + '</span>' : '') +
           '</div>';
         }
-        if (reply) html += '<div class="chat-bubble out">' + renderRichText(reply) + '</div>';
+        if (reply) html += '<div class="chat-bubble out' + (isManualReply ? ' manual' : '') + '">' + renderRichText(reply) + '</div>';
         else if (m.progress) html += '<div class="chat-progress-label">' + esc(t('thinkingLabel')) + ' ›</div><div class="chat-bubble progress">' + renderRichText(m.progress) + '</div>';
         else if (d && d.loading) html += '<div class="chat-bubble system">' + esc(t('detailLoading')) + '</div>';
         else if (d && d.error) html += '<div class="chat-bubble system fail">' + esc(t('detailLoadFailed', { error: d.error })) + '</div>';
