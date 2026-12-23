@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.17.4** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.5** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge panel and Bot configuration](images/screenshot-bots.png)
 
@@ -10,11 +10,12 @@ A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCo
 
 ---
 
-## Latest changes (v0.17.4)
+## Latest changes (v0.17.5)
 
 - **Conversation view**: the Messages tab is now a chat list grouped by `chatId` (direct chat / group), showing the latest reply or message preview, time and message count; opening a conversation renders a WeCom/WeChat-style thread with right-aligned user bubbles, left-aligned WeCom-bot reply bubbles, timestamps, reply placeholders and per-message collapsible metadata (time, sender, role/target, WeCom bot, state, note, media errors, `chatId`, `msgId`).
 - **Sender, WeCom bot and role**: conversation names come from `wecom-cli message aibot sessions list` (direct chat = contact name, group = group name) and the WeCom bot name is read from the same identity context; user bubbles show the sender name (falling back to the full userid), reply bubbles/chat header show the bot name + masked BotID, and the Orca task target is labelled **Role** (not "bot"). User avatars are generated initial-letter avatars because the WeCom API exposes no avatar URL.
 - **Configurable bot name and local avatar**: each Bot connection takes an optional connection name (used as the bot's display name in conversations; an environment-credentials placeholder falls back to the WeCom bot name) and a local avatar image path (png/jpg/gif/webp/bmp, ≤ 4 MB, `~/...` supported). The configured avatar appears in the connection list, chat header and reply bubbles; empty avatar falls back to the colored initial-letter avatar.
+- **Orca-matched scrollbar & theme adaptation**: slim overlay scrollbars (4px visible thumb, transparent track, `--fg`-derived thumb color) replace the browser default; `html.light` / `html.dark` `color-scheme` and CSS variables follow Orca theme changes live.
 - **Left/right message orientation**: messages from other people are now left-aligned with a neutral bubble/avatar, while our replies (agent or manual) are right-aligned with the accent bubble; exchange grouping and manual-reply markers stay intact.
 - **Manual reply indicators & cleaner thread design**: manual replies are sent to WeCom without any prefix (recipient sees a normal reply), while the panel marks them with a **Manual reply** chip, dashed bubble and `[Manual reply]` list preview so operators can tell them apart; the panel shows a **Clear failed** action on failed conversations/messages to dismiss stale failed state and drop matching failed-queue entries; conversation messages are grouped per exchange, repeated bot name/role lines are collapsed to the first reply in a segment, role becomes an inline chip, and message details are folded to a subtle **Details** link.
 - **Direct reply from the panel**: an inline composer at the bottom of a conversation sends text as the WeCom bot (Enter sends, Shift+Enter inserts a newline). Manual replies are sent as normal text via `wecom-cli message send`; an active streaming card is closed quietly first, and `wecom-cli message aibot send` is only a fallback when the normal text endpoint fails. Drafts are kept per conversation.
