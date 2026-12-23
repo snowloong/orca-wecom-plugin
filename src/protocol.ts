@@ -75,6 +75,8 @@ export type WecomMessageEntry = {
   botAvatar?: string
   /** 流式卡片当前进度（思考中/等待回复） */
   progress?: string
+  /** 该回复是面板手动回复 */
+  manualReply?: boolean
 }
 
 export type WecomAttachmentSummary = {

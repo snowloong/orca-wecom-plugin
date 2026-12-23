@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.0'
+export const PLUGIN_VERSION = '0.17.1'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -1167,6 +1167,7 @@ function hydrateStoredMessage(record: Partial<MessageEntry>): { entry: MessageEn
       ...(typeof record.reply === 'string' && record.reply ? { reply: record.reply } : {}),
       ...(typeof record.replyAt === 'number' && record.replyAt ? { replyAt: record.replyAt } : {}),
       ...(typeof record.progress === 'string' && record.progress ? { progress: record.progress } : {}),
+      ...(record.manualReply === true ? { manualReply: true } : {}),
       ...(Array.isArray(record.attachments) && record.attachments.length ? { attachments: record.attachments } : {}),
       ...(typeof record.botId === 'string' && record.botId ? { botId: record.botId } : {}),
       ...(typeof record.connectionId === 'string' && record.connectionId ? { connectionId: record.connectionId } : {}),
@@ -1217,13 +1218,15 @@ async function readReplyFile(msgId: string): Promise<{ text: string; at: number 
 }
 
 /** 把一次成功发送的回复写回对应消息账本条目 */
-function recordReply(chatId: string, msgId: string, content: string, replyAt = Date.now()): void {
+function recordReply(chatId: string, msgId: string, content: string, replyAt = Date.now(), manual = false): void {
   const text = clampDetailText(content, MAX_REPLY_TEXT_CHARS)
   if (!text) return
   const entry = findMessageForReply(messageLog, chatId, msgId || undefined)
   if (!entry) return
   const next = { ...entry, reply: text, replyAt }
   delete next.progress
+  if (manual) next.manualReply = true
+  else delete next.manualReply
   upsertMessage(next)
 }
 
@@ -3039,13 +3042,15 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const chatId = readStringField(data, 'chatId').trim()
     const content = readStringField(data, 'content').trim()
     if (!chatId || !content) return sanitize({ ok: false, error: tr('chatId 和 content 必填', 'chatId and content are required') })
-    const streamMsgId = await finishStreamForChat(chatId, content)
+    const marker = tr('[手动回复]', '[Manual reply]')
+    const outgoing = `${marker}\n${content}`
+    const streamMsgId = await finishStreamForChat(chatId, outgoing)
     if (streamMsgId) {
-      recordReply(chatId, streamMsgId, content)
+      recordReply(chatId, streamMsgId, content, Date.now(), true)
       return sanitize({ ok: true, via: 'stream' })
     }
     try {
-      await sendViaWecomCli(chatId, content)
+      await sendViaWecomCli(chatId, outgoing)
     } catch (e) {
       return sanitize({ ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e) })
     }
@@ -3078,6 +3083,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       mediaErrors: [],
       reply: clampDetailText(content, MAX_REPLY_TEXT_CHARS),
       replyAt: now,
+      manualReply: true,
     })
     if (!chatNames.has(chatId)) void refreshChatNames()
     return sanitize({ ok: true, via: 'wecom-cli', msgId: manualMsgId })

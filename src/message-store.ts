@@ -38,6 +38,8 @@ export type StoredMessage = {
   replyAt?: number
   /** 流式卡片当前进度文本（思考中/等待回复），收到最终回复后清除 */
   progress?: string
+  /** 该回复来自面板手动回复 */
+  manualReply?: boolean
   /** 入站附件（图片/文件/视频的本地路径或下载错误） */
   attachments?: StoredAttachment[]
   /** 接收并回复该消息的企业微信机器人（脱敏 BotID） */
@@ -97,7 +99,8 @@ CREATE TABLE IF NOT EXISTS messages (
   attachments TEXT,
   bot_id TEXT,
   connection_id TEXT,
-  progress TEXT
+  progress TEXT,
+  manual_reply INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_messages_at ON messages(at DESC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_chat_at ON messages(chat_id, at DESC);
@@ -106,10 +109,10 @@ CREATE INDEX IF NOT EXISTS idx_messages_chat_at ON messages(chat_id, at DESC);
 const UPSERT_SQL = `
 INSERT INTO messages (
   msg_id, id, at, updated_at, chat_id, where_label, who, msgtype, summary, parts,
-  state, note, target, connection, media_errors, content, reply, reply_at, attachments, bot_id, connection_id, progress
+  state, note, target, connection, media_errors, content, reply, reply_at, attachments, bot_id, connection_id, progress, manual_reply
 ) VALUES (
   :msgId, :id, :at, :updatedAt, :chatId, :whereLabel, :who, :msgtype, :summary, :parts,
-  :state, :note, :target, :connection, :mediaErrors, :content, :reply, :replyAt, :attachments, :botId, :connectionId, :progress
+  :state, :note, :target, :connection, :mediaErrors, :content, :reply, :replyAt, :attachments, :botId, :connectionId, :progress, :manualReply
 )
 ON CONFLICT(msg_id) DO UPDATE SET
   id = excluded.id,
@@ -132,7 +135,8 @@ ON CONFLICT(msg_id) DO UPDATE SET
   attachments = excluded.attachments,
   bot_id = excluded.bot_id,
   connection_id = excluded.connection_id,
-  progress = excluded.progress
+  progress = excluded.progress,
+  manual_reply = excluded.manual_reply
 `
 
 const PRUNE_SQL = `
@@ -143,7 +147,7 @@ DELETE FROM messages WHERE msg_id IN (
 
 const SELECT_SQL = `
 SELECT msg_id, id, at, updated_at, chat_id, where_label, who, msgtype, summary, parts,
-       state, note, target, connection, media_errors, content, reply, reply_at, attachments, bot_id, connection_id, progress
+       state, note, target, connection, media_errors, content, reply, reply_at, attachments, bot_id, connection_id, progress, manual_reply
 FROM messages
 ORDER BY at DESC, updated_at DESC
 LIMIT ?
@@ -214,6 +218,7 @@ function rowToMessage(row: Record<string, unknown>): StoredMessage {
     ...(typeof row.bot_id === 'string' && row.bot_id ? { botId: row.bot_id } : {}),
     ...(typeof row.connection_id === 'string' && row.connection_id ? { connectionId: row.connection_id } : {}),
     ...(typeof row.progress === 'string' && row.progress ? { progress: row.progress } : {}),
+    ...(row.manual_reply ? { manualReply: true } : {}),
   }
 }
 
@@ -241,6 +246,7 @@ function upsertParams(entry: StoredMessage): Record<string, unknown> {
     botId: entry.botId ?? null,
     connectionId: entry.connectionId ?? null,
     progress: entry.progress ?? null,
+    manualReply: entry.manualReply ? 1 : null,
   }
 }
 
@@ -277,6 +283,7 @@ export class MessageStore {
       if (!columns.has('bot_id')) db.exec('ALTER TABLE messages ADD COLUMN bot_id TEXT')
       if (!columns.has('connection_id')) db.exec('ALTER TABLE messages ADD COLUMN connection_id TEXT')
       if (!columns.has('progress')) db.exec('ALTER TABLE messages ADD COLUMN progress TEXT')
+      if (!columns.has('manual_reply')) db.exec('ALTER TABLE messages ADD COLUMN manual_reply INTEGER')
       await chmod(file, 0o600).catch(() => {})
       return store
     } catch (e) {
