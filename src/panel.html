@@ -124,7 +124,10 @@
   .chat-meta-time { color: var(--fg2); }
   .chat-role-chip { display: inline-block; font-size: 9.5px; padding: 0 6px; border-radius: 999px; background: var(--surface2); color: var(--fg2); line-height: 16px; }
   .chat-manual-chip { display: inline-block; font-size: 9.5px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); line-height: 16px; font-weight: 600; }
-  .chat-bubble.in.manual { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+  .chat-bubble.manual { border-style: dashed; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .chat-bubble.out.manual { border-color: color-mix(in srgb, #fff 55%, var(--accent)); }
+  .chat-msg.out .chat-msg-meta { justify-content: flex-end; }
+  .chat-msg.out .chat-detail > summary { text-align: right; }
   .chat-bubble { border-radius: 12px; padding: 7px 10px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
   .chat-bubble.out { background: var(--accent); color: var(--accent-fg); border-bottom-right-radius: 4px; }
   .chat-bubble.in { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
@@ -1328,11 +1331,11 @@
         var isManual = m.msgtype === 'manual' || m.parts === 'manual' || m.manualReply === true;
         html += '<div class="chat-exchange">';
         if (!isManual) {
-          html += '<div class="chat-msg out">' +
+          html += '<div class="chat-msg in">' +
             '<span class="chat-avatar"' + avatarStyle(sender) + ' title="' + esc(senderFull) + '">' + esc(avatarChar(sender)) + '</span>' +
             '<div class="chat-msg-col">' +
               '<div class="chat-msg-meta" title="' + esc(senderFull) + '"><span class="chat-meta-name">' + esc(sender) + '</span><span class="chat-meta-time">' + esc(formatClockTime(at)) + '</span></div>' +
-              '<div class="chat-bubble out">' + renderRichText(content || '—') + '</div>' +
+              '<div class="chat-bubble in">' + renderRichText(content || '—') + '</div>' +
               renderAttachments(m) +
               (m.state === 'failed' && m.note ? '<div class="chat-note fail">' + esc(noteText(m.note)) + '</div>' : '') +
             '</div></div>';
@@ -1341,7 +1344,7 @@
         var showBotMeta = isManual || botKey !== lastBotKey;
         lastBotKey = botKey;
         var botTime = m.replyAt || (m.progress ? m.updatedAt : 0);
-        html += '<div class="chat-msg in">' +
+        html += '<div class="chat-msg out">' +
           avatarHtml(bot.name, bot.avatarPath, 'bot', bot.name, '') +
           '<div class="chat-msg-col">';
         if (showBotMeta) {
@@ -1351,8 +1354,8 @@
             (botTime ? '<span class="chat-meta-time">' + esc(formatClockTime(botTime)) + '</span>' : '') +
           '</div>';
         }
-        if (reply) html += '<div class="chat-bubble in' + (isManual ? ' manual' : '') + '">' + renderRichText(reply) + '</div>';
-        else if (m.progress) html += '<div class="chat-progress-label">' + esc(t('thinkingLabel')) + ' ›</div><div class="chat-bubble in progress">' + renderRichText(m.progress) + '</div>';
+        if (reply) html += '<div class="chat-bubble out' + (isManual ? ' manual' : '') + '">' + renderRichText(reply) + '</div>';
+        else if (m.progress) html += '<div class="chat-progress-label">' + esc(t('thinkingLabel')) + ' ›</div><div class="chat-bubble progress">' + renderRichText(m.progress) + '</div>';
         else if (d && d.loading) html += '<div class="chat-bubble system">' + esc(t('detailLoading')) + '</div>';
         else if (d && d.error) html += '<div class="chat-bubble system fail">' + esc(t('detailLoadFailed', { error: d.error })) + '</div>';
         else if (m.state === 'failed') html += '<div class="chat-bubble system fail">' + esc(t('chatFailedNoReply')) + '</div>';

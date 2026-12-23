@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.17.1** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.2** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge panel and Bot configuration](images/screenshot-bots.png)
 
@@ -10,13 +10,14 @@ A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCo
 
 ---
 
-## Latest changes (v0.17.1)
+## Latest changes (v0.17.2)
 
 - **Conversation view**: the Messages tab is now a chat list grouped by `chatId` (direct chat / group), showing the latest reply or message preview, time and message count; opening a conversation renders a WeCom/WeChat-style thread with right-aligned user bubbles, left-aligned WeCom-bot reply bubbles, timestamps, reply placeholders and per-message collapsible metadata (time, sender, role/target, WeCom bot, state, note, media errors, `chatId`, `msgId`).
 - **Sender, WeCom bot and role**: conversation names come from `wecom-cli message aibot sessions list` (direct chat = contact name, group = group name) and the WeCom bot name is read from the same identity context; user bubbles show the sender name (falling back to the full userid), reply bubbles/chat header show the bot name + masked BotID, and the Orca task target is labelled **Role** (not "bot"). User avatars are generated initial-letter avatars because the WeCom API exposes no avatar URL.
 - **Configurable bot name and local avatar**: each Bot connection takes an optional connection name (used as the bot's display name in conversations; an environment-credentials placeholder falls back to the WeCom bot name) and a local avatar image path (png/jpg/gif/webp/bmp, ≤ 4 MB, `~/...` supported). The configured avatar appears in the connection list, chat header and reply bubbles; empty avatar falls back to the colored initial-letter avatar.
+- **Left/right message orientation**: messages from other people are now left-aligned with a neutral bubble/avatar, while our replies (agent or manual) are right-aligned with the accent bubble; exchange grouping and manual-reply markers stay intact.
 - **Manual reply indicators & cleaner thread design**: manual replies are sent to WeCom with a `[Manual reply]` prefix so the recipient knows a person answered, and show a **Manual reply** chip, dashed bubble and `[Manual reply]` preview in the panel; conversation messages are grouped per exchange, repeated bot name/role lines are collapsed to the first reply in a segment, role becomes an inline chip, and message details are folded to a subtle **Details** link.
-- **Direct reply from the panel**: an inline composer at the bottom of a conversation sends text as the WeCom bot (Enter sends, Shift+Enter inserts a newline). It finishes an active streaming card when one exists, otherwise sends via `wecom-cli` and records a manual outbound bubble in the thread; drafts are kept per conversation.
+- **Direct reply from the panel**: an inline composer at the bottom of a conversation sends text as the WeCom bot (Enter sends, Shift+Enter inserts a newline). Manual replies are sent as normal text via `wecom-cli message send` (with a `[Manual reply]` prefix) so WeCom does not mark them as AI-generated cards; an active streaming card is closed quietly first, and `wecom-cli message aibot send` is only a fallback when the normal text endpoint fails. Drafts are kept per conversation.
 - **Live progress**: the WeCom streaming card's current status ("Reading message…", "Handed to <role>; waiting for reply…", timeout note) is recorded as `progress` and shown in the thread as a Thinking block until the final reply arrives.
 - **Attachments**: inbound images render inline in the thread (bounded to 16 MB), files/videos/audio appear as attachment cards with size, **Open** and **Save** buttons (Save uses Orca's save dialog via `files.saveAs`); missing/expired attachments show an unavailable state.
 - **Clickable links and file paths**: message and reply bubbles auto-link `http(s)://` / `file://` URLs, Markdown links, and local paths (`/Users/...`, `~/...`, with optional `:line` / `:line:col`). URLs open with `shell.openExternal`; local files inside an Orca workspace open in Orca's editor (`editor.open`, needs `workspace:write`), otherwise they open with the OS default app. Attachment cards and inline images are clickable to open too.

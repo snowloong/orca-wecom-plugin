@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.1'
+export const PLUGIN_VERSION = '0.17.2'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -1473,6 +1473,13 @@ async function sendViaWecomCli(chatId: string, content: string): Promise<void> {
     ['wecom-cli', 'message', 'aibot', 'send', '--chat-id', chatId, '--msg-type', 'markdown', '--markdown', markdown],
     settings.commandTimeoutMs
   )
+}
+
+/** 以普通文本消息发送（非 AI 机器人卡片，不显示「内容由 AI 生成」） */
+async function sendManualText(chatId: string, content: string): Promise<void> {
+  const text = String(content ?? '').slice(0, 2000)
+  const body = JSON.stringify({ chat_id: chatId, msg_type: 'text', text: { content: text } })
+  await run(['wecom-cli', 'message', 'send', '--json', body], settings.commandTimeoutMs)
 }
 
 
@@ -3044,15 +3051,31 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     if (!chatId || !content) return sanitize({ ok: false, error: tr('chatId 和 content 必填', 'chatId and content are required') })
     const marker = tr('[手动回复]', '[Manual reply]')
     const outgoing = `${marker}\n${content}`
-    const streamMsgId = await finishStreamForChat(chatId, outgoing)
-    if (streamMsgId) {
-      recordReply(chatId, streamMsgId, content, Date.now(), true)
-      return sanitize({ ok: true, via: 'stream' })
+    // 手动回复走普通文本消息，避免出现企业微信「内容由 AI 生成」卡片
+    const activeStream = pickStreamForReply(chatId)
+    if (activeStream) {
+      try {
+        await finishStream(activeStream.connectionId, activeStream.msgId, chatId, '')
+      } catch {
+        /* ignore: best-effort close the streaming card */
+      }
     }
     try {
-      await sendViaWecomCli(chatId, outgoing)
+      await sendManualText(chatId, outgoing)
     } catch (e) {
-      return sanitize({ ok: false, error: e instanceof Error ? e.message.slice(0, 200) : String(e) })
+      // 普通消息接口不可用时回退到 aibot 发送（可能带 AI 标记）
+      try {
+        await sendViaWecomCli(chatId, outgoing)
+      } catch (fallbackError) {
+        return sanitize({
+          ok: false,
+          error: e instanceof Error ? e.message.slice(0, 200) : (fallbackError instanceof Error ? fallbackError.message.slice(0, 200) : String(e)),
+        })
+      }
+    }
+    if (activeStream) {
+      recordReply(chatId, activeStream.msgId, content, Date.now(), true)
+      return sanitize({ ok: true, via: 'text' })
     }
     const latest = messageLog.find((item) => item.chatId === chatId)
     const now = Date.now()
@@ -3086,7 +3109,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       manualReply: true,
     })
     if (!chatNames.has(chatId)) void refreshChatNames()
-    return sanitize({ ok: true, via: 'wecom-cli', msgId: manualMsgId })
+    return sanitize({ ok: true, via: 'text', msgId: manualMsgId })
   })
   orca.panels.handle('wecom.reply', async (data: unknown) => {
     const chatId = readStringField(data, 'chatId')
