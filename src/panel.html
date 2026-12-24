@@ -155,7 +155,6 @@
   .chat-note { font-size: 10px; margin-top: 3px; color: var(--fg2); overflow-wrap: anywhere; }
   .chat-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
   .chat-bubble.out .chat-link { color: inherit; }
-  .chat-img { cursor: pointer; }
   .chat-note.fail { color: var(--warn); background: var(--warn-bg); border-radius: 8px; padding: 2px 8px; display: inline-block; }
   .chat-detail { margin-top: 4px; max-width: 100%; }
   .chat-detail > summary { cursor: pointer; font-size: 10px; color: var(--fg2); list-style: none; }
@@ -174,7 +173,35 @@
   .chat-role b { font-weight: 600; color: var(--fg); }
   .chat-atts { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; max-width: 100%; }
   .chat-msg.out .chat-atts { align-items: flex-end; }
-  .chat-img { display: block; max-width: 100%; max-height: 260px; border-radius: 10px; border: 1px solid var(--border); object-fit: contain; background: var(--card); }
+  .chat-img { display: block; max-width: 100%; max-height: 380px; width: auto; height: auto; border-radius: 10px; border: 1px solid var(--border); object-fit: contain; background: var(--card); cursor: zoom-in; }
+  .chat-bubble.md { white-space: normal; }
+  .chat-bubble .md-p { margin: 0 0 6px; }
+  .chat-bubble .md-p:last-child { margin-bottom: 0; }
+  .chat-bubble .md-h { font-weight: 650; margin: 6px 0 4px; line-height: 1.35; }
+  .chat-bubble .md-h1 { font-size: 15px; }
+  .chat-bubble .md-h2 { font-size: 14px; }
+  .chat-bubble .md-h3, .chat-bubble .md-h4, .chat-bubble .md-h5, .chat-bubble .md-h6 { font-size: 13px; }
+  .chat-bubble .md-list { margin: 4px 0 6px; padding-left: 18px; }
+  .chat-bubble .md-list li { margin: 2px 0; }
+  .chat-bubble .md-pre { background: color-mix(in srgb, var(--fg) 8%, transparent); border-radius: 8px; padding: 8px 9px; font-family: var(--mono); font-size: 11px; line-height: 1.45; overflow-x: auto; margin: 6px 0; white-space: pre; }
+  .chat-bubble.out .md-pre { background: rgba(255,255,255,.16); }
+  .chat-bubble code { font-family: var(--mono); font-size: 11px; padding: 0 3px; border-radius: 4px; background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .chat-bubble.out code { background: rgba(255,255,255,.18); }
+  .chat-bubble .md-quote { margin: 5px 0; padding: 3px 8px; border-left: 3px solid currentColor; opacity: .85; }
+  .chat-bubble .md-hr { border: 0; border-top: 1px solid currentColor; opacity: .25; margin: 8px 0; }
+  .md-table-wrap { overflow-x: auto; margin: 6px 0; max-width: 100%; }
+  .md-table { border-collapse: collapse; font-size: 11px; width: max-content; max-width: 100%; }
+  .md-table th, .md-table td { border: 1px solid color-mix(in srgb, currentColor 22%, transparent); padding: 3px 6px; text-align: left; vertical-align: top; }
+  .md-table th { font-weight: 600; }
+  .chat-lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.82); display: flex; flex-direction: column; }
+  .chat-lightbox-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 10px 14px; flex: none; background: linear-gradient(to bottom, rgba(0,0,0,.45), rgba(0,0,0,0)); }
+  .chat-lightbox-toolbar button { border: 0; background: rgba(255,255,255,.16); color: #fff; border-radius: 8px; padding: 5px 10px; font-size: 11px; cursor: pointer; }
+  .chat-lightbox-toolbar button:hover { background: rgba(255,255,255,.28); }
+  .chat-lightbox-close { width: 30px; height: 30px; padding: 0 !important; border-radius: 50% !important; font-size: 20px !important; line-height: 1; }
+  .chat-lightbox-stage { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 8px 24px 24px; }
+  .chat-lightbox-stage img { max-width: 92vw; max-height: 78vh; width: auto; height: auto; object-fit: contain; border-radius: 10px; background: var(--card); box-shadow: 0 18px 50px rgba(0,0,0,.5); cursor: zoom-in; }
+  .chat-lightbox.zoomed .chat-lightbox-stage { align-items: flex-start; justify-content: flex-start; }
+  .chat-lightbox.zoomed .chat-lightbox-stage img { max-width: none; max-height: none; cursor: zoom-out; }
   .chat-att-box { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--card); font-size: 11px; max-width: 100%; }
   .chat-att-box.fail { border-color: color-mix(in srgb, var(--warn) 40%, var(--border)); color: var(--warn); }
   .chat-att-info { min-width: 0; flex: 1; }
@@ -518,6 +545,15 @@
     </div>
   </section>
 
+<div id="imgLightbox" class="chat-lightbox hidden" role="dialog" aria-modal="true">
+  <div class="chat-lightbox-toolbar">
+    <button id="imgLightboxOpen" type="button">Open</button>
+    <button id="imgLightboxSave" type="button">Save</button>
+    <button id="imgLightboxZoom" type="button">1:1</button>
+    <button id="imgLightboxClose" class="chat-lightbox-close" type="button" aria-label="Close">×</button>
+  </div>
+  <div id="imgLightboxStage" class="chat-lightbox-stage"><img id="imgLightboxImg" alt=""></div>
+</div>
 <script>
 (function () {
   'use strict';
@@ -539,6 +575,7 @@
       confirmClear: '确定清空全部会话历史？会清空本地消息账本（清空前会自动备份到 ~/.wecom-bridge/backups/）', replySent: '已发送', replySendFailed: '发送失败：{error}', replySending: '发送中…',
       replyActiveHint: '该会话有正在处理的消息，发送会结束当前流式卡片并以手动回复作为结果',
       attachmentLoading: '加载图片…', attachmentExpired: '附件已清理或不可用', attachmentSave: '保存', attachmentSaved: '附件已保存', openFile: '打开',
+      previewOpen: '外部打开', previewSave: '保存', previewZoom: '1:1', previewFit: '适应窗口', previewClose: '关闭',
       openPathFailed: '打开失败：{error}', openLinkFailed: '打开链接失败：{error}',
       attachmentSaveFailed: '保存失败：{error}', attachmentSaveUnsupported: '当前环境不支持保存附件', attachmentReadFailed: '读取附件失败',
       attImage: '图片', attFile: '文件', attVideo: '视频', attAudio: '语音',
@@ -606,6 +643,7 @@
       confirmClear: 'Clear all conversation history? This wipes the local message ledger (a backup is saved to ~/.wecom-bridge/backups/ first).', replySent: 'Sent', replySendFailed: 'Send failed: {error}', replySending: 'Sending…',
       replyActiveHint: 'A message is still processing; sending will finish the current streaming card with your manual reply',
       attachmentLoading: 'Loading image…', attachmentExpired: 'Attachment unavailable (expired or pruned)', attachmentSave: 'Save', attachmentSaved: 'Attachment saved', openFile: 'Open',
+      previewOpen: 'Open externally', previewSave: 'Save', previewZoom: '1:1', previewFit: 'Fit', previewClose: 'Close',
       openPathFailed: 'Failed to open: {error}', openLinkFailed: 'Failed to open link: {error}',
       attachmentSaveFailed: 'Save failed: {error}', attachmentSaveUnsupported: 'Saving attachments is unavailable here', attachmentReadFailed: 'Failed to read attachment',
       attImage: 'Image', attFile: 'File', attVideo: 'Video', attAudio: 'Audio',
@@ -664,7 +702,7 @@
     tab: 'messages', filter: 'all', query: '',
     status: null, messages: [], connections: [], config: null,
     activeChatId: null, details: {}, attCache: {}, avatarCache: {}, lastChatCount: -1, scrollChat: false, renderedChatId: null,
-    lastStatusJson: '', lastMessagesJson: '', msgRenderSig: '', chatDrafts: {},
+    lastStatusJson: '', lastMessagesJson: '', msgRenderSig: '', chatDrafts: {}, lightbox: null,
     editingId: null, addMode: 'qr', qr: null, qrTimer: null, busy: false,
     refreshedAt: Date.now(), hint: '', orcaLocale: (api && api.locale) || (navigator && navigator.language) || 'en'
   };
@@ -1285,6 +1323,147 @@
     out += esc(raw.slice(idx));
     return out;
   }
+  function cleanDisplayContent(text, hasAttachments) {
+    if (!hasAttachments) return String(text || '');
+    var lines = String(text || '').split('\n').map(function (line) {
+      return line.replace(/^\s*\[(?:image|图片|video|视频)\]\s*/i, '');
+    }).filter(function (line) {
+      return !/^\s*\[(?:file|文件)\](?:\s+.*)?\s*$/i.test(line);
+    });
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+  function splitTableRow(line) {
+    var raw = String(line || '').trim();
+    if (raw.charAt(0) === '|') raw = raw.slice(1);
+    if (raw.charAt(raw.length - 1) === '|') raw = raw.slice(0, -1);
+    return raw.split('|').map(function (cell) { return cell.trim(); });
+  }
+  function renderInline(raw) {
+    var tokens = [];
+    function token(html) { tokens.push(html); return '\u0001' + (tokens.length - 1) + '\u0002'; }
+    var text = String(raw == null ? '' : raw);
+    text = text.replace(/`([^`\n]+)`/g, function (_, code) { return token('<code>' + esc(code) + '</code>'); });
+    var pathStart = '(?:~\\/|\\/(?:Users|home|tmp|var|opt|private|Volumes|etc|usr)\\/)';
+    var re = new RegExp(
+      '\\[([^\\]\\n]+)\\]\\((https?:\\/\\/[^\\s)]+|file:\\/\\/[^\\s)]+)\\)' +
+      '|(https?:\\/\\/[^\\s<>"\'`]+|file:\\/\\/[^\\s<>"\'`]+)' +
+      '|(' + pathStart + '[^\\s<>"\'`]+)',
+      'g'
+    );
+    var out = '';
+    var idx = 0;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[3] && m.index > 0 && !/[\s(（\[【"'`:：，；、=]/.test(text[m.index - 1])) {
+        re.lastIndex = m.index + 1;
+        continue;
+      }
+      out += esc(text.slice(idx, m.index));
+      if (m[1] && m[2]) {
+        out += token('<a href="#" class="chat-link" data-open-url="' + esc(m[2]) + '">' + esc(m[1]) + '</a>');
+      } else if (m[3]) {
+        var u = trimLinkTail(m[3]);
+        out += token('<a href="#" class="chat-link" data-open-url="' + esc(u[0]) + '">' + esc(u[0]) + '</a>') + esc(u[1]);
+      } else if (m[4]) {
+        var p = trimLinkTail(m[4]);
+        out += token('<a href="#" class="chat-link chat-path" data-open-path="' + esc(p[0]) + '">' + esc(p[0]) + '</a>') + esc(p[1]);
+      }
+      idx = re.lastIndex;
+    }
+    out += esc(text.slice(idx));
+    out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+    out = out.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+    out = out.replace(/\u0001(\d+)\u0002/g, function (_, n) { return tokens[Number(n)] || ''; });
+    return out;
+  }
+  function renderMarkdown(text) {
+    var raw = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+    if (!raw) return '';
+    var lines = raw.split('\n');
+    var html = '';
+    var i = 0;
+    var para = [];
+    function flushParagraph() {
+      if (!para.length) return;
+      html += '<div class="md-p">' + para.map(renderInline).join('<br>') + '</div>';
+      para = [];
+    }
+    while (i < lines.length) {
+      var line = lines[i];
+      if (/^\s*```/.test(line)) {
+        flushParagraph();
+        var codeLines = [];
+        i += 1;
+        while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { codeLines.push(lines[i]); i += 1; }
+        i += 1;
+        html += '<pre class="md-pre"><code>' + esc(codeLines.join('\n')) + '</code></pre>';
+        continue;
+      }
+      if (line.indexOf('|') >= 0 && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        flushParagraph();
+        var header = splitTableRow(line);
+        i += 2;
+        var rows = [];
+        while (i < lines.length && lines[i].trim() && lines[i].indexOf('|') >= 0) { rows.push(splitTableRow(lines[i])); i += 1; }
+        html += '<div class="md-table-wrap"><table class="md-table"><thead><tr>' +
+          header.map(function (c) { return '<th>' + renderInline(c) + '</th>'; }).join('') +
+          '</tr></thead><tbody>' +
+          rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + renderInline(c) + '</td>'; }).join('') + '</tr>'; }).join('') +
+          '</tbody></table></div>';
+        continue;
+      }
+      var hm = line.match(/^\s*(#{1,6})\s+(.*)$/);
+      if (hm) {
+        flushParagraph();
+        var level = Math.min(6, hm[1].length);
+        html += '<div class="md-h md-h' + level + '">' + renderInline(hm[2]) + '</div>';
+        i += 1;
+        continue;
+      }
+      if (/^\s*(?:---|\*\*\*|___)\s*$/.test(line)) {
+        flushParagraph();
+        html += '<hr class="md-hr">';
+        i += 1;
+        continue;
+      }
+      if (/^\s*>\s?/.test(line)) {
+        flushParagraph();
+        var qLines = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) { qLines.push(lines[i].replace(/^\s*>\s?/, '')); i += 1; }
+        html += '<blockquote class="md-quote">' + renderMarkdown(qLines.join('\n')) + '</blockquote>';
+        continue;
+      }
+      var lm = line.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
+      if (lm) {
+        flushParagraph();
+        var ordered = /\d/.test(lm[1]);
+        var items = [];
+        while (i < lines.length) {
+          var itemM = lines[i].match(/^\s*([-*+]|\d+[.)])\s+(.*)$/);
+          if (!itemM || (/\d/.test(itemM[1]) !== ordered)) break;
+          var itemText = itemM[2];
+          i += 1;
+          while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
+            itemText += ' ' + lines[i].trim();
+            i += 1;
+          }
+          items.push('<li>' + renderInline(itemText) + '</li>');
+        }
+        html += (ordered ? '<ol class="md-list">' : '<ul class="md-list">') + items.join('') + (ordered ? '</ol>' : '</ul>');
+        continue;
+      }
+      if (!line.trim()) {
+        flushParagraph();
+        i += 1;
+        continue;
+      }
+      para.push(line);
+      i += 1;
+    }
+    flushParagraph();
+    return html;
+  }
   function renderAttachments(m) {
     var d = state.details[m.msgId] || null;
     var list = d && Array.isArray(d.attachments) && d.attachments.length
@@ -1300,8 +1479,9 @@
       var cached = state.attCache[attKey(m.msgId, name)];
       if (kind === 'image') {
         if (cached && cached.dataUrl) {
-          var imgOpen = att.path ? ' data-open-path="' + esc(att.path) + '"' : '';
-          return '<img class="chat-img" src="' + esc(cached.dataUrl) + '" alt="' + esc(name) + '" title="' + esc(name) + '"' + imgOpen + '>';
+          return '<img class="chat-img" src="' + esc(cached.dataUrl) + '" alt="' + esc(name) + '" title="' + esc(name) + '"' +
+            (att.path ? ' data-att-path="' + esc(att.path) + '"' : '') +
+            ' data-att-name="' + esc(name) + '" data-att-msg="' + esc(m.msgId) + '">';
         }
         if (cached && cached.error) return '<div class="chat-att-box fail"><div class="chat-att-info"><div class="chat-att-name">' + esc(name) + '</div><div class="chat-att-meta">' + esc(cached.error) + '</div></div></div>';
         return '<div class="chat-att-placeholder">' + esc(t('attachmentLoading')) + (name ? ' · ' + esc(name) : '') + '</div>';
@@ -1344,8 +1524,9 @@
           lastBotKey = '';
         }
         lastAt = at;
-        var content = summaryText(m.content || m.summary || '');
         var d = state.details[m.msgId] || null;
+        var attList = d && Array.isArray(d.attachments) ? d.attachments : (Array.isArray(m.attachments) ? m.attachments : []);
+        var content = cleanDisplayContent(summaryText(m.content || m.summary || ''), attList.length > 0);
         var reply = replyTextOf(m);
         var sender = senderNameOf(m);
         var senderFull = senderLabelOf(m.who);
@@ -1359,7 +1540,7 @@
             '<span class="chat-avatar"' + avatarStyle(sender) + ' title="' + esc(senderFull) + '">' + esc(avatarChar(sender)) + '</span>' +
             '<div class="chat-msg-col">' +
               '<div class="chat-msg-meta" title="' + esc(senderFull) + '"><span class="chat-meta-name">' + esc(sender) + '</span><span class="chat-meta-time">' + esc(formatClockTime(at)) + '</span></div>' +
-              '<div class="chat-bubble in">' + renderRichText(content || '—') + '</div>' +
+              (content ? '<div class="chat-bubble in">' + renderRichText(content) + '</div>' : '') +
               renderAttachments(m) +
               (m.state === 'failed' ? '<div class="chat-note fail">' + (m.note ? esc(noteText(m.note)) + ' ' : '') + '<button type="button" class="chat-clear-fail" data-clear-failed-msg="' + esc(m.msgId) + '">' + esc(t('clearFailed')) + '</button></div>' : '') +
             '</div></div>';
@@ -1380,7 +1561,7 @@
             (botTime ? '<span class="chat-meta-time">' + esc(formatClockTime(botTime)) + '</span>' : '') +
           '</div>';
         }
-        if (reply) html += '<div class="chat-bubble out' + (isManualReply ? ' manual' : '') + '">' + renderRichText(reply) + '</div>';
+        if (reply) html += '<div class="chat-bubble out md' + (isManualReply ? ' manual' : '') + '">' + renderMarkdown(reply) + '</div>';
         else if (m.progress) html += '<div class="chat-progress-label">' + esc(t('thinkingLabel')) + ' ›</div><div class="chat-bubble progress">' + renderRichText(m.progress) + '</div>';
         else if (d && d.loading) html += '<div class="chat-bubble system">' + esc(t('detailLoading')) + '</div>';
         else if (d && d.error) html += '<div class="chat-bubble system fail">' + esc(t('detailLoadFailed', { error: d.error })) + '</div>';
@@ -1580,6 +1761,44 @@
     } else {
       window.open(url, '_blank', 'noopener');
     }
+  }
+  function updateLightboxLabels() {
+    var zoomBtn = $('imgLightboxZoom');
+    var zoomed = $('imgLightbox') && $('imgLightbox').classList.contains('zoomed');
+    if (zoomBtn) zoomBtn.textContent = zoomed ? t('previewFit') : t('previewZoom');
+    if ($('imgLightboxOpen')) $('imgLightboxOpen').textContent = t('previewOpen');
+    if ($('imgLightboxSave')) $('imgLightboxSave').textContent = t('previewSave');
+    if ($('imgLightboxClose')) $('imgLightboxClose').setAttribute('aria-label', t('previewClose'));
+  }
+  function openImagePreview(src, alt, path, msgId, name) {
+    var box = $('imgLightbox');
+    var img = $('imgLightboxImg');
+    if (!box || !img || !src) return;
+    state.lightbox = { src: src, alt: alt || '', path: path || '', msgId: msgId || '', name: name || alt || '' };
+    img.src = src;
+    img.alt = state.lightbox.alt;
+    box.classList.remove('zoomed');
+    var saveBtn = $('imgLightboxSave');
+    if (saveBtn) saveBtn.classList.toggle('hidden', !state.lightbox.msgId || !state.lightbox.name);
+    var openBtn = $('imgLightboxOpen');
+    if (openBtn) openBtn.classList.toggle('hidden', !state.lightbox.path);
+    updateLightboxLabels();
+    box.classList.remove('hidden');
+  }
+  function closeImagePreview() {
+    var box = $('imgLightbox');
+    if (!box) return;
+    box.classList.add('hidden');
+    box.classList.remove('zoomed');
+    state.lightbox = null;
+    var img = $('imgLightboxImg');
+    if (img) img.removeAttribute('src');
+  }
+  function toggleImageZoom() {
+    var box = $('imgLightbox');
+    if (!box || box.classList.contains('hidden')) return;
+    box.classList.toggle('zoomed');
+    updateLightboxLabels();
   }
   function openLocalPath(path) {
     if (!path) return;
@@ -2050,6 +2269,19 @@
       saveAttachment(saveBtn.getAttribute('data-att-msg'), saveBtn.getAttribute('data-att-save'));
       return;
     }
+    if (el.closest('img.chat-img')) {
+      event.preventDefault();
+      event.stopPropagation();
+      var imgEl = el.closest('img.chat-img');
+      openImagePreview(
+        imgEl.src,
+        imgEl.alt,
+        imgEl.getAttribute('data-att-path') || '',
+        imgEl.getAttribute('data-att-msg') || '',
+        imgEl.getAttribute('data-att-name') || imgEl.alt || ''
+      );
+      return;
+    }
     var urlEl = el.closest('[data-open-url]');
     if (urlEl) {
       event.preventDefault();
@@ -2189,6 +2421,22 @@
       });
     } catch (e) { /* ignore */ }
   }
+  $('imgLightbox').addEventListener('click', function (event) {
+    if (event.target && event.target.id === 'imgLightboxImg') { toggleImageZoom(); return; }
+    if (event.target && event.target.closest && event.target.closest('.chat-lightbox-toolbar')) return;
+    if (event.target && event.target.id === 'imgLightboxStage') closeImagePreview();
+  });
+  $('imgLightboxOpen').addEventListener('click', function () {
+    if (state.lightbox && state.lightbox.path) openLocalPath(state.lightbox.path);
+  });
+  $('imgLightboxSave').addEventListener('click', function () {
+    if (state.lightbox && state.lightbox.msgId && state.lightbox.name) saveAttachment(state.lightbox.msgId, state.lightbox.name);
+  });
+  $('imgLightboxZoom').addEventListener('click', toggleImageZoom);
+  $('imgLightboxClose').addEventListener('click', closeImagePreview);
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') closeImagePreview();
+  });
   document.addEventListener('visibilitychange', function () { syncOrcaLocale(); refresh(false); });
   window.addEventListener('focus', function () { syncOrcaLocale(); refresh(false); });
   setInterval(function () { syncOrcaLocale(); refresh(false); }, 5000);

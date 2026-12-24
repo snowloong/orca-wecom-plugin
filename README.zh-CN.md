@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.17.8** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.17.9** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge 对话视图与直接回复](images/screenshot-panel.png)
 
@@ -10,11 +10,12 @@
 
 ---
 
-## 最新更新（v0.17.8）
+## 最新更新（v0.17.9）
 
 - **会话视图**：消息页改为按 `chatId` 分组的会话列表（单聊 / 群聊），显示最新回复或消息预览、时间与消息数；点开会话后以企业微信/微信式气泡展示对话——用户消息在右、企业微信机器人回复在左，带时间分隔、等待/暂无回复占位，以及每条消息可折叠的元数据（时间、发送人、角色/目标、企业微信机器人、状态、备注、媒体错误、`chatId`、`msgId`）。
 - **发送人、企业微信机器人与角色分开显示**：会话名称来自 `wecom-cli message aibot sessions list`（单聊为联系人姓名、群聊为群名），企业微信机器人名称也取自同一身份信息；用户气泡显示发送人姓名（无姓名时回退完整 userid），回复气泡/会话头显示机器人名称 + 脱敏 BotID，Orca 处理目标标注为「角色」（不再叫 bot）。由于企业微信接口不提供用户头像 URL，用户头像使用姓名首字母生成。
 - **可配置的 Bot 名称与本地头像**：每个 Bot 连接可配置连接名称（用作会话中机器人的显示名；环境凭据占位名视为未配置，回退企微机器人名称）和本地头像图片路径（支持 png/jpg/gif/webp/bmp，≤ 4 MB，支持 `~/...`）。配置的头像会显示在连接列表、会话头和回复气泡；未配置时回退彩色首字母头像。
+- **Markdown 回复与图片查看器**：Bot / 手动回复按 Markdown 渲染（标题、粗体/斜体、列表、引用、表格、行内/代码块、链接），不再直接显示 `**`；入站图片会去掉多余的 `[image]` 占位、以更大尺寸展示，点击打开灯箱，支持「外部打开」「保存」「1:1 / 适应窗口」缩放，点击背景或 Esc 关闭。
 - **wecom-cli 出站审计**：插件会在本机 `wecom-cli` 的 JS 入口装入一个小审计钩子（原文件备份为 `wecom.js.bridge-backup`）。任何外部 `wecom-cli message send` / `message aibot send`（例如别的 agent 转发消息）都会在 `<dataDir>/cli-audit/` 落一个 JSON；worker 读取后记为该会话里我们的出站消息，转发后的消息也会出现在会话列表里。插件自己的 CLI 调用通过 `WECOM_BRIDGE_INTERNAL=1` 跳过钩子。
 - **清空更安全**：垃圾桶按钮现在会先确认，并在清空前把消息账本备份到 `<dataDir>/backups/messages-<ts>.json`（保留最近 5 份）。
 - **市场素材更新**：新的封面与截图展示对话视图、会话列表、Bot 连接与配置页；新增 `screenshot-chatlist.png`。
