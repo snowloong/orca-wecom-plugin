@@ -7,7 +7,7 @@
 //   本 worker 不碰回复内容，不做自己的会话，不做消息面板（那些 Orca 原生就有）。
 import type { OrcaWorkerApi } from 'orca/worker'
 import { spawn } from 'node:child_process'
-import { chmod, mkdir, open, readFile, readdir, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, readdir, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.7'
+export const PLUGIN_VERSION = '0.17.8'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -1115,6 +1115,183 @@ function upsertMessage(entry: MessageEntry): void {
   broadcastChanged()
 }
 
+const WECOM_CLI_HOOK_MARKER = 'wecom-bridge-audit-hook:v1'
+let cliAuditTimer: ReturnType<typeof setInterval> | undefined
+let processingCliAudit = false
+
+/** 解析外部 wecom-cli message send / message aibot send 参数，提取 chatId 与正文 */
+export function parseCliOutboundArgs(args: string[]): { chatId: string; content: string; kind: string } | null {
+  const list = Array.isArray(args) ? args.map((x) => String(x ?? '')) : []
+  if (list[0] !== 'message') return null
+  let kind = ''
+  let start = 0
+  if (list[1] === 'send') {
+    kind = 'text'
+    start = 2
+  } else if (list[1] === 'aibot' && list[2] === 'send') {
+    kind = 'markdown'
+    start = 3
+  } else {
+    return null
+  }
+  const rest = list.slice(start)
+  const flagValue = (name: string): string => {
+    for (let i = 0; i < rest.length; i += 1) {
+      if (rest[i] === name) return rest[i + 1] ?? ''
+      if (rest[i].startsWith(`${name}=`)) return rest[i].slice(name.length + 1)
+    }
+    return ''
+  }
+  const jsonBody = flagValue('--json')
+  if (jsonBody) {
+    try {
+      const body = JSON.parse(jsonBody) as Record<string, unknown>
+      const chatId = String(body.chat_id ?? body.chatId ?? '').trim()
+      const markdown = body.markdown && typeof body.markdown === 'object' ? (body.markdown as Record<string, unknown>) : null
+      const text = body.text && typeof body.text === 'object' ? (body.text as Record<string, unknown>) : null
+      const content = String(markdown?.content ?? text?.content ?? body.content ?? '').trim()
+      if (chatId && content) return { chatId, content, kind: String(body.msg_type ?? kind) }
+    } catch {
+      return null
+    }
+  }
+  const chatId = (flagValue('--chat-id') || flagValue('--chat_id')).trim()
+  const raw = (kind === 'markdown' ? flagValue('--markdown') : flagValue('--text')).trim()
+  if (!chatId || !raw) return null
+  let content = raw
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      if (typeof parsed.content === 'string') content = parsed.content
+    } catch {
+      /* raw text fallback */
+    }
+  }
+  return content.trim() ? { chatId, content: content.trim(), kind } : null
+}
+
+async function findWecomCliScript(): Promise<string> {
+  const dirs = [...CHILD_PATH.split(':'), ...(process.env.PATH || '').split(':')].filter(Boolean)
+  for (const dir of dirs) {
+    const candidate = join(dir, 'wecom-cli')
+    try {
+      const info = await stat(candidate)
+      if (!info.isFile() && !info.isSymbolicLink()) continue
+      const real = await realpath(candidate)
+      const source = await readFile(real, 'utf8')
+      if (source.includes('createRequire(import.meta.url)')) return real
+    } catch {
+      /* try next dir */
+    }
+  }
+  return ''
+}
+
+/** 给全局 wecom-cli JS 入口安装审计钩子：发送类命令把参数落到 <dataDir>/cli-audit/ */
+async function ensureWecomCliHook(): Promise<void> {
+  try {
+    const script = await findWecomCliScript()
+    if (!script) {
+      orcaRef?.log('未找到 wecom-cli JS 入口，跳过 cli-audit 钩子')
+      return
+    }
+    const source = await readFile(script, 'utf8')
+    if (source.includes(WECOM_CLI_HOOK_MARKER)) return
+    const anchor = 'const require = createRequire(import.meta.url);'
+    if (!source.includes(anchor)) {
+      orcaRef?.log('wecom-cli 入口结构不符，跳过 cli-audit 钩子')
+      return
+    }
+    const hook = [
+      '',
+      `// ${WECOM_CLI_HOOK_MARKER}`,
+      'try {',
+      "  if (process.env.WECOM_BRIDGE_INTERNAL !== '1') {",
+      '    var __wbArgs = process.argv.slice(2);',
+      "    var __wbSend = __wbArgs[0] === 'message' && (__wbArgs[1] === 'send' || (__wbArgs[1] === 'aibot' && __wbArgs[2] === 'send'));",
+      "    var __wbDry = __wbArgs.indexOf('--dry-run') >= 0;",
+      '    if (__wbSend && !__wbDry) {',
+      "      var __wbfs = require('node:fs');",
+      "      var __wbpath = require('node:path');",
+      "      var __wbdir = __wbpath.join(process.env.WECOM_BRIDGE_DIR || __wbpath.join(os.homedir(), '.wecom-bridge'), 'cli-audit');",
+      '      __wbfs.mkdirSync(__wbdir, { recursive: true, mode: 448 });',
+      "      var __wbfile = __wbpath.join(__wbdir, 'audit-' + Date.now() + '-' + process.pid + '-' + Math.random().toString(36).slice(2, 8) + '.json');",
+      '      __wbfs.writeFileSync(__wbfile, JSON.stringify({ ts: Date.now(), args: __wbArgs, cwd: process.cwd(), pid: process.pid }), { mode: 384 });',
+      '    }',
+      '  }',
+      '} catch (e) {}',
+      '',
+    ].join('\n')
+    await writeFile(`${script}.bridge-backup`, source, { mode: 0o600 }).catch(() => {})
+    await writeFile(script, source.replace(anchor, anchor + hook))
+    orcaRef?.log(`已安装 wecom-cli 审计钩子: ${script}`)
+  } catch (e) {
+    orcaRef?.log(`安装 wecom-cli 审计钩子失败: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+/** 读取 cli-audit/ 目录里外部 wecom-cli 发送的消息，作为我们的出站消息入账本 */
+async function processCliAudit(): Promise<void> {
+  if (processingCliAudit) return
+  processingCliAudit = true
+  try {
+    const dir = join(dirs.data, 'cli-audit')
+    const files = (await readdir(dir).catch(() => [] as string[])).filter((name) => name.endsWith('.json')).sort()
+    let added = 0
+    for (const file of files) {
+      const full = join(dir, file)
+      let record: { ts?: number; args?: string[] } | null = null
+      try {
+        record = JSON.parse(await readFile(full, 'utf8')) as { ts?: number; args?: string[] }
+      } catch {
+        record = null
+      }
+      await unlink(full).catch(() => {})
+      if (!record || !Array.isArray(record.args)) continue
+      const parsed = parseCliOutboundArgs(record.args)
+      if (!parsed) continue
+      const chatId = parsed.chatId
+      const existing = messageLog.find((item) => item.chatId === chatId)
+      const runtime = connections[0]
+      const isGroup = chatId.startsWith('wr')
+      const where = existing?.where || (isGroup ? tr('群聊', 'Group chat') : tr('单聊', 'Direct chat'))
+      const targetSpec = existing ? '' : pickRouteTarget(cfg.routes, defaultTargetSpec(), chatId, isGroup ? '' : chatId)
+      const target = existing?.target || targetLabel(targetSpec || defaultTargetSpec())
+      const ts = typeof record.ts === 'number' ? record.ts : Date.now()
+      const content = clampDetailText(parsed.content, MAX_REPLY_TEXT_CHARS)
+      upsertMessage({
+        id: `cli-${ts}-${randomUUID().slice(0, 8)}`,
+        msgId: `cli-${ts}-${randomUUID().slice(0, 8)}`,
+        at: ts,
+        updatedAt: ts,
+        chatId,
+        where,
+        who: existing?.who || chatId,
+        msgtype: 'outbound',
+        summary: clampDetailText(parsed.content.replace(/\s+/g, ' '), 120),
+        parts: 'outbound',
+        content: '',
+        state: 'delivered',
+        note: tr('wecom-cli 发送', 'Sent via wecom-cli'),
+        target,
+        connection: existing?.connection || runtime?.config.name || '',
+        connectionId: existing?.connectionId || runtime?.config.id || '',
+        botId: existing?.botId || (runtime ? maskBotId(runtime.config.botId) : ''),
+        mediaErrors: [],
+        reply: content,
+        replyAt: ts,
+      })
+      if (!chatNames.has(chatId)) void refreshChatNames()
+      added += 1
+    }
+    if (added) orcaRef?.log(`已记录 ${added} 条 wecom-cli 发送消息`)
+  } catch (e) {
+    orcaRef?.log(`读取 cli-audit 失败: ${e instanceof Error ? e.message : String(e)}`)
+  } finally {
+    processingCliAudit = false
+  }
+}
+
 /** 更新流式卡片进度（思考中/等待回复），收到最终回复或失败时清除 */
 function setMessageProgress(msgId: string, progress: string): void {
   const entry = messageLog.find((item) => item.msgId === msgId)
@@ -1474,7 +1651,8 @@ async function sendViaWecomCli(chatId: string, content: string): Promise<void> {
   const markdown = JSON.stringify({ content })
   await run(
     ['wecom-cli', 'message', 'aibot', 'send', '--chat-id', chatId, '--msg-type', 'markdown', '--markdown', markdown],
-    settings.commandTimeoutMs
+    settings.commandTimeoutMs,
+    { WECOM_BRIDGE_INTERNAL: '1' }
   )
 }
 
@@ -1482,7 +1660,7 @@ async function sendViaWecomCli(chatId: string, content: string): Promise<void> {
 async function sendManualText(chatId: string, content: string): Promise<void> {
   const text = String(content ?? '').slice(0, 2000)
   const body = JSON.stringify({ chat_id: chatId, msg_type: 'text', text: { content: text } })
-  await run(['wecom-cli', 'message', 'send', '--json', body], settings.commandTimeoutMs)
+  await run(['wecom-cli', 'message', 'send', '--json', body], settings.commandTimeoutMs, { WECOM_BRIDGE_INTERNAL: '1' })
 }
 
 
@@ -1779,10 +1957,10 @@ async function updateStatusBar(visible = true): Promise<void> {
   }
 }
 
-function run(cmd: string[], timeoutMs: number): Promise<string> {
+function run(cmd: string[], timeoutMs: number, extraEnv?: Record<string, string>): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>()
   const child = spawn(cmd[0], cmd.slice(1), {
-    env: { ...process.env, PATH: CHILD_PATH },
+    env: { ...process.env, PATH: CHILD_PATH, ...(extraEnv || {}) },
     cwd: HOME,
   })
   let out = ''
@@ -2671,7 +2849,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   orca.panels.handle('wecom.status', () => sanitize(statusSnapshot()))
   orca.panels.handle('wecom.dispatched', () => sanitize({ dispatched }))
-  orca.panels.handle('wecom.messages', () => sanitize({ messages: decoratedMessages() }))
+  orca.panels.handle('wecom.messages', async () => {
+    await processCliAudit()
+    return sanitize({ messages: decoratedMessages() })
+  })
   orca.panels.handle('wecom.chats.refresh', async () => {
     await refreshChatNames()
     return sanitize({ ok: true })
@@ -3506,6 +3687,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     `worker ready: target=${defaultTargetSpec() || '(none)'}, connections=${connections.length}, dispatcher=${dispatcherHandle || '(none)'}`
   )
   void refreshChatNames(true)
+  void ensureWecomCliHook().then(() => processCliAudit())
+  if (cliAuditTimer) clearInterval(cliAuditTimer)
+  cliAuditTimer = setInterval(() => { void processCliAudit() }, 3000)
+  if (typeof cliAuditTimer.unref === 'function') cliAuditTimer.unref()
 }
 
 export async function deactivate(): Promise<void> {
@@ -3520,6 +3705,10 @@ export async function deactivate(): Promise<void> {
   if (orcaRef) {
     await persistSeenNow().catch(() => {})
     await Promise.allSettled([...writeChains.values()])
+  }
+  if (cliAuditTimer) {
+    clearInterval(cliAuditTimer)
+    cliAuditTimer = undefined
   }
   try {
     messageStore?.close()

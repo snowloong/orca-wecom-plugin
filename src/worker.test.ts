@@ -7,6 +7,7 @@ import {
   normalizeLanguageSetting,
   normalizeTargetAddress,
   parseChatSessionsOutput,
+  parseCliOutboundArgs,
   parseParts,
   parseShellExport,
   pickDefaultAgentAddress,
@@ -201,4 +202,20 @@ test('parses chat names and bot name from aibot sessions output', () => {
   ])
   assert.deepEqual(parsed.bot, { name: '姚瑞东的机器人', id: 'aibs5i3VDlQDg7MTS3DyPjAQw4JUDlbxbCv' })
   assert.deepEqual(parseChatSessionsOutput('not json'), { chats: [] })
+})
+
+test('parses outbound message arguments from wecom-cli audit args', () => {
+  assert.deepEqual(
+    parseCliOutboundArgs(['message', 'aibot', 'send', '--chat-id', 'wo-1', '--msg-type', 'markdown', '--markdown', '{"content":"hi"}']),
+    { chatId: 'wo-1', content: 'hi', kind: 'markdown' }
+  )
+  assert.deepEqual(
+    parseCliOutboundArgs(['message', 'send', '--chat-id', 'wr-2', '--msg-type', 'text', '--text', '{"content":"hello"}']),
+    { chatId: 'wr-2', content: 'hello', kind: 'text' }
+  )
+  assert.deepEqual(
+    parseCliOutboundArgs(['message', 'aibot', 'send', '--json', '{"chat_id":"wo-3","msg_type":"markdown","markdown":{"content":"json body"}}']),
+    { chatId: 'wo-3', content: 'json body', kind: 'markdown' }
+  )
+  assert.equal(parseCliOutboundArgs(['message', 'aibot', 'sessions', 'list']), null)
 })

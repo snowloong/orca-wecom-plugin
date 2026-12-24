@@ -1351,8 +1351,8 @@
         var senderFull = senderLabelOf(m.who);
         var target = targetText(m.target);
         var bot = botInfoOf(m);
-        var skipInbound = m.msgtype === 'manual' || m.parts === 'manual';
-        var isManualReply = skipInbound || m.manualReply === true;
+        var skipInbound = m.msgtype === 'manual' || m.parts === 'manual' || m.msgtype === 'outbound' || m.parts === 'outbound';
+        var isManualReply = m.msgtype === 'manual' || m.parts === 'manual' || m.manualReply === true;
         html += '<div class="chat-exchange">';
         if (!skipInbound) {
           html += '<div class="chat-msg in">' +

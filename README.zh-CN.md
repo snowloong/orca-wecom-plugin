@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.17.7** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.17.8** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge 对话视图与直接回复](images/screenshot-panel.png)
 
@@ -10,11 +10,12 @@
 
 ---
 
-## 最新更新（v0.17.7）
+## 最新更新（v0.17.8）
 
 - **会话视图**：消息页改为按 `chatId` 分组的会话列表（单聊 / 群聊），显示最新回复或消息预览、时间与消息数；点开会话后以企业微信/微信式气泡展示对话——用户消息在右、企业微信机器人回复在左，带时间分隔、等待/暂无回复占位，以及每条消息可折叠的元数据（时间、发送人、角色/目标、企业微信机器人、状态、备注、媒体错误、`chatId`、`msgId`）。
 - **发送人、企业微信机器人与角色分开显示**：会话名称来自 `wecom-cli message aibot sessions list`（单聊为联系人姓名、群聊为群名），企业微信机器人名称也取自同一身份信息；用户气泡显示发送人姓名（无姓名时回退完整 userid），回复气泡/会话头显示机器人名称 + 脱敏 BotID，Orca 处理目标标注为「角色」（不再叫 bot）。由于企业微信接口不提供用户头像 URL，用户头像使用姓名首字母生成。
 - **可配置的 Bot 名称与本地头像**：每个 Bot 连接可配置连接名称（用作会话中机器人的显示名；环境凭据占位名视为未配置，回退企微机器人名称）和本地头像图片路径（支持 png/jpg/gif/webp/bmp，≤ 4 MB，支持 `~/...`）。配置的头像会显示在连接列表、会话头和回复气泡；未配置时回退彩色首字母头像。
+- **wecom-cli 出站审计**：插件会在本机 `wecom-cli` 的 JS 入口装入一个小审计钩子（原文件备份为 `wecom.js.bridge-backup`）。任何外部 `wecom-cli message send` / `message aibot send`（例如别的 agent 转发消息）都会在 `<dataDir>/cli-audit/` 落一个 JSON；worker 读取后记为该会话里我们的出站消息，转发后的消息也会出现在会话列表里。插件自己的 CLI 调用通过 `WECOM_BRIDGE_INTERNAL=1` 跳过钩子。
 - **清空更安全**：垃圾桶按钮现在会先确认，并在清空前把消息账本备份到 `<dataDir>/backups/messages-<ts>.json`（保留最近 5 份）。
 - **市场素材更新**：新的封面与截图展示对话视图、会话列表、Bot 连接与配置页；新增 `screenshot-chatlist.png`。
 - **回复对账与补齐**：启动时从 `<dataDir>/replies/<msgId>.md` 回填账本缺失的回复，清理已回复消息上的过期 progress；handoff 的备用回复方式（B）也会要求目标同时写入回复文件，避免面板漏记回复。
@@ -458,7 +459,7 @@ orca plugin dev request <plugin-key或目录> wecom.diagnostics --json
 - `src/wecom-client.ts` — 精简内置企业微信长连接客户端（认证、心跳、重连、流式回复回执、媒体解密）。
 - `src/wecom-qr.ts` — 企业微信扫码创建机器人协议客户端与解析；`src/qrcode.mjs` — 本地 SVG 二维码矩阵生成（MIT，源自 qrcode-generator）。
 - `images/` — 插件市场封面与截图（`cover.png`、`screenshot-panel.png`、`screenshot-chatlist.png`、`screenshot-targets.png`、`screenshot-bots.png` 展示对话视图、会话列表、Bot 连接与配置页）。
-- `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` / `src/message-store.test.ts` — `orca plugin test` 测试（18 项）。
+- `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` / `src/message-store.test.ts` — `orca plugin test` 测试（19 项）。
 
 持久化状态：消息账本保存在 SQLite `<dataDir>/bridge.db`（`messages` 表；Orca 插件存储里的 `messages.v1` 仅作旧版本回退/迁移来源）。其余状态在 Orca 插件存储：`dispatcher.v1`、`dispatched.v1`、`failed.v1`、`seen.v1`、`locale.v1`（最近一次上报的 Orca 语言；失败队列超过 200 KB 时另存溢写文件元数据）。
 
