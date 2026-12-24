@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.17.9** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.10** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge conversation view and reply](images/screenshot-panel.png)
 
@@ -10,11 +10,13 @@ A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCo
 
 ---
 
-## Latest changes (v0.17.9)
+## Latest changes (v0.17.10)
 
 - **Conversation view**: the Messages tab is now a chat list grouped by `chatId` (direct chat / group), showing the latest reply or message preview, time and message count; opening a conversation renders a WeCom/WeChat-style thread with right-aligned user bubbles, left-aligned WeCom-bot reply bubbles, timestamps, reply placeholders and per-message collapsible metadata (time, sender, role/target, WeCom bot, state, note, media errors, `chatId`, `msgId`).
 - **Sender, WeCom bot and role**: conversation names come from `wecom-cli message aibot sessions list` (direct chat = contact name, group = group name) and the WeCom bot name is read from the same identity context; user bubbles show the sender name (falling back to the full userid), reply bubbles/chat header show the bot name + masked BotID, and the Orca task target is labelled **Role** (not "bot"). User avatars are generated initial-letter avatars because the WeCom API exposes no avatar URL.
 - **Configurable bot name and local avatar**: each Bot connection takes an optional connection name (used as the bot's display name in conversations; an environment-credentials placeholder falls back to the WeCom bot name) and a local avatar image path (png/jpg/gif/webp/bmp, ≤ 4 MB, `~/...` supported). The configured avatar appears in the connection list, chat header and reply bubbles; empty avatar falls back to the colored initial-letter avatar.
+- **Structured routing editor**: Configuration → Routing now edits routes as rows (match type `chatId` / `userId`, match value, target) with add/remove, target suggestions from connections/config, priority hint (exact route → connection Dispatch target → global default) and the raw `orcaRoutes` JSON kept under an advanced section; the connection form explains Dispatch target is the per-bot default.
+- **Image lightbox pan & open**: zoomed images can be dragged to pan (pointer scroll); toolbar keeps **Open in Orca** (`wecom.open.path`: workspace files open in Orca's editor, inbox images outside workspaces fall back to the OS app because `editor.open` requires a workspace-relative path), **Save**, **1:1 / Fit** and close.
 - **Markdown replies & image viewer**: bot/manual replies render Markdown (headings, bold/italic, lists, quotes, tables, inline/fenced code, links) instead of raw `**`; inbound images drop the redundant `[image]` placeholder, render larger, and open in a lightbox with **Open externally**, **Save** and **1:1 / Fit** zoom (click backdrop or Esc to close).
 - **wecom-cli outbound audit**: the plugin installs a small audit hook into the local `wecom-cli` JS entry (original kept as `wecom.js.bridge-backup`). Any external `wecom-cli message send` / `message aibot send` (e.g. another agent forwarding a message) writes an audit file under `<dataDir>/cli-audit/`; the worker ingests it as our-side outbound message in that chat, so forwarded messages now appear in the conversation list. The plugin's own CLI calls are skipped via `WECOM_BRIDGE_INTERNAL=1`.
 - **Safer Clear**: the trash button now asks for confirmation and writes a JSON backup of the ledger to `<dataDir>/backups/messages-<ts>.json` (last 5 kept) before clearing.

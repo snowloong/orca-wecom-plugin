@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.9'
+export const PLUGIN_VERSION = '0.17.10'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -2890,7 +2890,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       }
     }
     if (!info || !file) return sanitize({ ok: false, error: tr('路径不存在', 'Path does not exist') })
-    // 优先用 Orca 编辑器打开工作区内的文件
+    // 优先用 Orca 编辑器打开（工作区内文件用匹配工作区，工作区外尝试当前/首个工作区）
     if (info.isFile()) {
       try {
         const listed = (await orca.host.call('workspace.list', {})) as {
@@ -2904,18 +2904,29 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
             if (!best || base.length > resolve(best.path).length) best = { id: ws.id, path: base }
           }
         }
-        if (best) {
-          const relative = file.slice(best.path.length + 1)
+        let targetWorkspace = best
+        if (!targetWorkspace) {
+          const ctx = (await orca.host.call('workspace.readContext').catch(() => null)) as { workspaceId?: string } | null
+          const focused = ctx?.workspaceId ? workspaces.find((w) => w.id === ctx.workspaceId || w.id === `id:${ctx.workspaceId}`) : undefined
+          const fallback = focused || workspaces[0]
+          if (fallback) targetWorkspace = { id: fallback.id, path: resolve(fallback.path) }
+        }
+        if (targetWorkspace) {
+          const relative = best ? file.slice(best.path.length + 1) : ''
           let opened = false
           try {
-            await orca.host.call('editor.open', { workspaceId: best.id, path: file })
+            await orca.host.call('editor.open', { workspaceId: targetWorkspace.id, path: file })
             opened = true
-          } catch {
-            try {
-              await orca.host.call('editor.open', { workspaceId: best.id, path: relative })
-              opened = true
-            } catch {
-              opened = false
+          } catch (e) {
+            orca.log(`editor.open 绝对路径失败: ${clampLog(e, 200)}`)
+            if (relative) {
+              try {
+                await orca.host.call('editor.open', { workspaceId: targetWorkspace.id, path: relative })
+                opened = true
+              } catch (e2) {
+                orca.log(`editor.open 相对路径失败: ${clampLog(e2, 200)}`)
+                opened = false
+              }
             }
           }
           if (opened) return sanitize({ ok: true, via: 'editor' })
