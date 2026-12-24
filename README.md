@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.17.6** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.7** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge conversation view and reply](images/screenshot-panel.png)
 
@@ -10,11 +10,12 @@ A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCo
 
 ---
 
-## Latest changes (v0.17.6)
+## Latest changes (v0.17.7)
 
 - **Conversation view**: the Messages tab is now a chat list grouped by `chatId` (direct chat / group), showing the latest reply or message preview, time and message count; opening a conversation renders a WeCom/WeChat-style thread with right-aligned user bubbles, left-aligned WeCom-bot reply bubbles, timestamps, reply placeholders and per-message collapsible metadata (time, sender, role/target, WeCom bot, state, note, media errors, `chatId`, `msgId`).
 - **Sender, WeCom bot and role**: conversation names come from `wecom-cli message aibot sessions list` (direct chat = contact name, group = group name) and the WeCom bot name is read from the same identity context; user bubbles show the sender name (falling back to the full userid), reply bubbles/chat header show the bot name + masked BotID, and the Orca task target is labelled **Role** (not "bot"). User avatars are generated initial-letter avatars because the WeCom API exposes no avatar URL.
 - **Configurable bot name and local avatar**: each Bot connection takes an optional connection name (used as the bot's display name in conversations; an environment-credentials placeholder falls back to the WeCom bot name) and a local avatar image path (png/jpg/gif/webp/bmp, ≤ 4 MB, `~/...` supported). The configured avatar appears in the connection list, chat header and reply bubbles; empty avatar falls back to the colored initial-letter avatar.
+- **Safer Clear**: the trash button now asks for confirmation and writes a JSON backup of the ledger to `<dataDir>/backups/messages-<ts>.json` (last 5 kept) before clearing.
 - **Refreshed marketplace artwork**: new cover and screenshots show the conversation view, chat list, bot connections and configuration; `screenshot-chatlist.png` added.
 - **Reply reconciliation**: on startup, replies found in `<dataDir>/replies/<msgId>.md` are backfilled into the ledger; stale progress on answered messages is cleared; the handoff fallback (B) now asks the target to also write the reply file so the panel never misses a reply.
 - **Orca-matched scrollbar & theme adaptation**: slim overlay scrollbars (4px visible thumb, transparent track, `--fg`-derived thumb color) replace the browser default; `html.light` / `html.dark` `color-scheme` and CSS variables follow Orca theme changes live.
@@ -398,7 +399,7 @@ If the streaming card is still active, `via` is `"stream"`; otherwise the worker
 
 ### 5.7 Clear, retry and recovery semantics
 
-- **Clear** removes visible ledger rows and dispatched history, not the failed queue. If `failed queue > 0`, the retry button stays enabled; retrying after a clear re-adds retried message rows to the ledger.
+- **Clear** asks for confirmation, backs up the ledger to `<dataDir>/backups/` first, then removes visible ledger rows, SQLite rows, dispatched history and legacy storage; the failed queue is kept. Outbound messages sent outside this plugin (another bot, or `wecom-cli` called directly by another agent) are not visible to the ledger or the conversation list — only inbound messages on this plugin's connected bot(s) and replies routed through `wecom.reply` / the panel are recorded. If `failed queue > 0`, the retry button stays enabled; retrying after a clear re-adds retried message rows to the ledger.
 - **Retry** re-reads the original frame, re-downloads media, and re-dispatches. Messages that were already delivered but had media failures use the `[重试补发]` prefix. Entries whose original frame has no parseable content are removed and reported as `skipped`.
 - **Crash recovery**: on restart, pending `processing` ledger rows become `failed` with an interrupted note; failed queue and dedupe entries are restored; seen dedupe and writes are flushed on graceful deactivate.
 - **Attachment retention**: on startup, files/folders under `<dataDir>/inbox` and `<dataDir>/replies` older than `inboxRetentionDays` (default 7) are pruned; set `inboxRetentionDays: 0` to keep them. Remove data manually if you need immediate cleanup.

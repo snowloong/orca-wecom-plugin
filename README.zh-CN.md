@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.17.6** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.17.7** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bridge 对话视图与直接回复](images/screenshot-panel.png)
 
@@ -10,11 +10,12 @@
 
 ---
 
-## 最新更新（v0.17.6）
+## 最新更新（v0.17.7）
 
 - **会话视图**：消息页改为按 `chatId` 分组的会话列表（单聊 / 群聊），显示最新回复或消息预览、时间与消息数；点开会话后以企业微信/微信式气泡展示对话——用户消息在右、企业微信机器人回复在左，带时间分隔、等待/暂无回复占位，以及每条消息可折叠的元数据（时间、发送人、角色/目标、企业微信机器人、状态、备注、媒体错误、`chatId`、`msgId`）。
 - **发送人、企业微信机器人与角色分开显示**：会话名称来自 `wecom-cli message aibot sessions list`（单聊为联系人姓名、群聊为群名），企业微信机器人名称也取自同一身份信息；用户气泡显示发送人姓名（无姓名时回退完整 userid），回复气泡/会话头显示机器人名称 + 脱敏 BotID，Orca 处理目标标注为「角色」（不再叫 bot）。由于企业微信接口不提供用户头像 URL，用户头像使用姓名首字母生成。
 - **可配置的 Bot 名称与本地头像**：每个 Bot 连接可配置连接名称（用作会话中机器人的显示名；环境凭据占位名视为未配置，回退企微机器人名称）和本地头像图片路径（支持 png/jpg/gif/webp/bmp，≤ 4 MB，支持 `~/...`）。配置的头像会显示在连接列表、会话头和回复气泡；未配置时回退彩色首字母头像。
+- **清空更安全**：垃圾桶按钮现在会先确认，并在清空前把消息账本备份到 `<dataDir>/backups/messages-<ts>.json`（保留最近 5 份）。
 - **市场素材更新**：新的封面与截图展示对话视图、会话列表、Bot 连接与配置页；新增 `screenshot-chatlist.png`。
 - **回复对账与补齐**：启动时从 `<dataDir>/replies/<msgId>.md` 回填账本缺失的回复，清理已回复消息上的过期 progress；handoff 的备用回复方式（B）也会要求目标同时写入回复文件，避免面板漏记回复。
 - **滚动条对齐 Orca 并随主题自适应**：改为细悬浮滚动条（可视滑块约 4px、透明轨道、滑块颜色取自 `--fg`），并设置 `html.light` / `html.dark` 的 `color-scheme`，CSS 变量随 Orca 主题实时变化。
@@ -398,7 +399,7 @@ orca plugin dev request snowloong.wecom-bridge wecom.reply \
 
 ### 5.7 清空、重试与恢复语义
 
-- **清空**：移除可见消息账本和派发历史，不清失败队列。若 `failed queue > 0`，重试按钮仍可用；清空后重试成功会重新把消息行写回账本。
+- **清空**：先确认并把账本备份到 `<dataDir>/backups/`，然后清空可见账本、SQLite、派发历史和旧 storage，失败队列保留。注意：不是通过本插件发出的消息（别的 bot 或别的 agent 直接调用 `wecom-cli`）不会进入账本和会话列表，只有本插件所连接 bot 收到的消息以及通过 `wecom.reply` / 面板回复的内容会被记录。若 `failed queue > 0`，重试按钮仍可用；清空后重试成功会重新把消息行写回账本。
 - **重试**：重新读取原始帧、重新下载媒体并重发。原本已派发成功但媒体失败的记录会带 `[重试补发]` 前缀；原始帧无法解析出内容的消息会从队列移除并计入 `skipped`。
 - **崩溃恢复**：重启时，遗留的 `processing` 账本行会变为 `failed` 并标注“上次进程中断”；失败队列与去重记录会恢复；优雅停用时 flush 去重与待写队列。
 - **附件保留**：启动时清理 `<dataDir>/inbox` 和 `<dataDir>/replies` 下超过 `inboxRetentionDays`（默认 7 天）的子项；设为 `0` 可关闭自动清理。如需立即清理由你手动删除。

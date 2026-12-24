@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.6'
+export const PLUGIN_VERSION = '0.17.7'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -3084,6 +3084,24 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   }
   orca.panels.handle('wecom.retryFailed', retryFailedHandler)
   orca.panels.handle('wecom.clear', async () => {
+    // 清空前先备份消息账本，避免误删无法恢复
+    let backupFile = ''
+    if (messageLog.length) {
+      try {
+        const dir = join(dirs.data, 'backups')
+        await mkdir(dir, { recursive: true, mode: 0o700 })
+        backupFile = join(dir, `messages-${Date.now()}.json`)
+        await writeFile(backupFile, JSON.stringify(sanitize(messageLog), null, 2), { mode: 0o600 })
+        const files = (await readdir(dir)).filter((name) => /^messages-\d+\.json$/.test(name)).sort()
+        for (const old of files.slice(0, Math.max(0, files.length - 5))) {
+          await unlink(join(dir, old)).catch(() => {})
+        }
+        orca.log(`已备份消息账本: ${backupFile}`)
+      } catch (e) {
+        backupFile = ''
+        orca.log(`备份消息账本失败: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    }
     dispatched.length = 0
     messageLog.length = 0
     broadcastChanged()
@@ -3102,7 +3120,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         await orca.storage.set(MESSAGES_KEY, []).catch(() => {})
       }),
     ])
-    return sanitize({ ok: true })
+    return sanitize({ ok: true, backupFile })
   })
   orca.panels.handle('wecom.messages.clearFailed', async (data: unknown) => {
     const msgId = readStringField(data, 'msgId').trim()

@@ -535,7 +535,8 @@
       searchPh: '搜索会话 / 发送人 / 消息内容', chatCount: '{n} 条消息', chatBack: '返回会话列表', chatDetailToggle: '详情', chatWaitingReply: '等待回复…', chatNoReply: '暂无回复记录', chatFailedNoReply: '处理失败，暂无回复',
       senderLabel: '发送人', wecomBotLabel: '企业微信机器人', roleLabel: '角色', thinkingLabel: '思考中', progressLabel: '流式进度', manualReplyTag: '手动回复',
       replyPlaceholder: '回复企业微信会话…（Enter 发送，Shift+Enter 换行）', btnSendReply: '发送',
-      clearFailed: '清除失败', clearFailedDone: '已清除 {n} 条失败状态', clearFailedFailed: '清除失败状态失败：{error}', replySent: '已发送', replySendFailed: '发送失败：{error}', replySending: '发送中…',
+      clearFailed: '清除失败', clearFailedDone: '已清除 {n} 条失败状态', clearFailedFailed: '清除失败状态失败：{error}',
+      confirmClear: '确定清空全部会话历史？会清空本地消息账本（清空前会自动备份到 ~/.wecom-bridge/backups/）', replySent: '已发送', replySendFailed: '发送失败：{error}', replySending: '发送中…',
       replyActiveHint: '该会话有正在处理的消息，发送会结束当前流式卡片并以手动回复作为结果',
       attachmentLoading: '加载图片…', attachmentExpired: '附件已清理或不可用', attachmentSave: '保存', attachmentSaved: '附件已保存', openFile: '打开',
       openPathFailed: '打开失败：{error}', openLinkFailed: '打开链接失败：{error}',
@@ -601,7 +602,8 @@
       searchPh: 'Search chats / sender / message content', chatCount: '{n} message(s)', chatBack: 'Back to conversations', chatDetailToggle: 'Details', chatWaitingReply: 'Waiting for reply…', chatNoReply: 'No reply recorded', chatFailedNoReply: 'Processing failed; no reply',
       senderLabel: 'Sender', wecomBotLabel: 'WeCom bot', roleLabel: 'Role', thinkingLabel: 'Thinking', progressLabel: 'Stream progress', manualReplyTag: 'Manual reply',
       replyPlaceholder: 'Reply to WeCom chat… (Enter to send, Shift+Enter for newline)', btnSendReply: 'Send',
-      clearFailed: 'Clear failed', clearFailedDone: 'Cleared {n} failed state(s)', clearFailedFailed: 'Failed to clear failed state: {error}', replySent: 'Sent', replySendFailed: 'Send failed: {error}', replySending: 'Sending…',
+      clearFailed: 'Clear failed', clearFailedDone: 'Cleared {n} failed state(s)', clearFailedFailed: 'Failed to clear failed state: {error}',
+      confirmClear: 'Clear all conversation history? This wipes the local message ledger (a backup is saved to ~/.wecom-bridge/backups/ first).', replySent: 'Sent', replySendFailed: 'Send failed: {error}', replySending: 'Sending…',
       replyActiveHint: 'A message is still processing; sending will finish the current streaming card with your manual reply',
       attachmentLoading: 'Loading image…', attachmentExpired: 'Attachment unavailable (expired or pruned)', attachmentSave: 'Save', attachmentSaved: 'Attachment saved', openFile: 'Open',
       openPathFailed: 'Failed to open: {error}', openLinkFailed: 'Failed to open link: {error}',
@@ -2011,6 +2013,7 @@
   $('btnRetryHeader').addEventListener('click', retryFailed);
   $('btnRefresh').addEventListener('click', function () { state.hint = ''; refresh(state.tab === 'config'); });
   $('btnClear').addEventListener('click', function () {
+    if (!window.confirm(t('confirmClear'))) return;
     $('btnClear').disabled = true;
     req('wecom.clear').then(function (res) {
       if (!res || !res.ok) throw new Error(t('operationFailed', { error: '' }));
