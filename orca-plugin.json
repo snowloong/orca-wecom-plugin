@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "wecom-bridge",
   "name": "WeCom Bridge",
-  "version": "0.17.5",
+  "version": "0.17.6",
   "description": "Bridges the WeCom (企业微信) AI Bot long connection to Orca: manage multiple bots with QR setup or manual secrets, configure targets/retry/timeouts/prompts, and hand text, images, files and voice messages to a Bot, worker or default agent with streaming replies, a message ledger with expandable message/reply details and failed retry.",
   "engines": {
     "orca": ">=1.4.259"
@@ -70,23 +70,28 @@
   "repository": "https://github.com/snowloong/orca-wecom-plugin",
   "cover": {
     "path": "images/cover.png",
-    "alt": "WeCom Bridge: multi-bot WeCom long-connection bridge and integrated Orca panel"
+    "alt": "WeCom Bridge: conversation view, direct replies and multi-bot handoff for Orca"
   },
   "screenshots": [
     {
       "path": "images/screenshot-panel.png",
-      "alt": "WeCom Bridge Messages tab with multi-bot health, message ledger and failed retry",
-      "caption": "Messages tab: multi-bot health, handoff ledger and failed retry (sample data)"
+      "alt": "WeCom Bridge conversation view with bubbles, inline attachments, live progress and direct reply box",
+      "caption": "Conversation view: bubbles, inline images, Thinking progress and direct reply (sample data)"
+    },
+    {
+      "path": "images/screenshot-chatlist.png",
+      "alt": "WeCom Bridge chat list with reply previews, sender names and WeCom bot info",
+      "caption": "Chat list: reply previews, sender names, bot avatar/BotID and Clear failed action (sample data)"
     },
     {
       "path": "images/screenshot-targets.png",
-      "alt": "WeCom Bridge Bot connections: add multiple bots by QR code or manual parameters",
-      "caption": "Bot connections: QR and manual add modes for multiple bots (sample data)"
+      "alt": "WeCom Bridge Bot connections with custom avatars, QR scan and manual setup",
+      "caption": "Bot connections: multiple bots, local avatars, QR scan or manual credentials (sample data)"
     },
     {
       "path": "images/screenshot-bots.png",
-      "alt": "WeCom Bridge Configuration tab: grouped settings, live summaries and Orca-following language",
-      "caption": "Configuration: grouped settings, live summaries and Orca-following language (sample data)"
+      "alt": "WeCom Bridge Configuration tab with grouped settings and bilingual option",
+      "caption": "Configuration: dispatch targets, retries, prompts and language (sample data)"
     }
   ]
 }

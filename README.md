@@ -2,19 +2,21 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.17.5** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.6** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
-![WeCom Bridge panel and Bot configuration](images/screenshot-bots.png)
+![WeCom Bridge conversation view and reply](images/screenshot-panel.png)
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCom (企业微信) API-mode long connections (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 
 ---
 
-## Latest changes (v0.17.5)
+## Latest changes (v0.17.6)
 
 - **Conversation view**: the Messages tab is now a chat list grouped by `chatId` (direct chat / group), showing the latest reply or message preview, time and message count; opening a conversation renders a WeCom/WeChat-style thread with right-aligned user bubbles, left-aligned WeCom-bot reply bubbles, timestamps, reply placeholders and per-message collapsible metadata (time, sender, role/target, WeCom bot, state, note, media errors, `chatId`, `msgId`).
 - **Sender, WeCom bot and role**: conversation names come from `wecom-cli message aibot sessions list` (direct chat = contact name, group = group name) and the WeCom bot name is read from the same identity context; user bubbles show the sender name (falling back to the full userid), reply bubbles/chat header show the bot name + masked BotID, and the Orca task target is labelled **Role** (not "bot"). User avatars are generated initial-letter avatars because the WeCom API exposes no avatar URL.
 - **Configurable bot name and local avatar**: each Bot connection takes an optional connection name (used as the bot's display name in conversations; an environment-credentials placeholder falls back to the WeCom bot name) and a local avatar image path (png/jpg/gif/webp/bmp, ≤ 4 MB, `~/...` supported). The configured avatar appears in the connection list, chat header and reply bubbles; empty avatar falls back to the colored initial-letter avatar.
+- **Refreshed marketplace artwork**: new cover and screenshots show the conversation view, chat list, bot connections and configuration; `screenshot-chatlist.png` added.
+- **Reply reconciliation**: on startup, replies found in `<dataDir>/replies/<msgId>.md` are backfilled into the ledger; stale progress on answered messages is cleared; the handoff fallback (B) now asks the target to also write the reply file so the panel never misses a reply.
 - **Orca-matched scrollbar & theme adaptation**: slim overlay scrollbars (4px visible thumb, transparent track, `--fg`-derived thumb color) replace the browser default; `html.light` / `html.dark` `color-scheme` and CSS variables follow Orca theme changes live.
 - **Left/right message orientation**: messages from other people are now left-aligned with a neutral bubble/avatar, while our replies (agent or manual) are right-aligned with the accent bubble; exchange grouping and manual-reply markers stay intact.
 - **Manual reply indicators & cleaner thread design**: manual replies are sent to WeCom without any prefix (recipient sees a normal reply), while the panel marks them with a **Manual reply** chip, dashed bubble and `[Manual reply]` list preview so operators can tell them apart; the panel shows a **Clear failed** action on failed conversations/messages to dismiss stale failed state and drop matching failed-queue entries; conversation messages are grouped per exchange, repeated bot name/role lines are collapsed to the first reply in a segment, role becomes an inline chip, and message details are folded to a subtle **Details** link.
@@ -454,7 +456,7 @@ Repository layout:
 - `src/message-store.ts` — SQLite message ledger (`node:sqlite`, `DatabaseSync`) with schema/upsert/list/prune/clear; returns `null` when the runtime lacks SQLite.
 - `src/wecom-client.ts` — minimal built-in WeCom long-connection client (auth, heartbeat, reconnect, stream reply acks, media decrypt).
 - `src/wecom-qr.ts` — WeCom scan-to-create-bot protocol client/parsers; `src/qrcode.mjs` — vendored MIT QR generator (local SVG matrix).
-- `images/` — marketplace cover and screenshots (`cover.png`, `screenshot-panel.png`, `screenshot-targets.png`, `screenshot-bots.png` showing the integrated configuration + Bot add flow).
+- `images/` — marketplace cover and screenshots (`cover.png`, `screenshot-panel.png`, `screenshot-chatlist.png`, `screenshot-targets.png`, `screenshot-bots.png` showing conversation view + chat list + bot connections + configuration).
 - `src/worker.test.ts` / `src/wecom-client.test.ts` / `src/wecom-qr.test.ts` / `src/message-store.test.ts` — tests run by `orca plugin test` (18 tests).
 
 Persistent state: the message ledger lives in SQLite `<dataDir>/bridge.db` (`messages` table; `messages.v1` in Orca plugin storage is only a legacy fallback/migration source). Other state in Orca plugin storage: `dispatcher.v1`, `dispatched.v1`, `failed.v1`, `seen.v1`, `locale.v1` (last reported Orca locale; plus spill file metadata when the failed queue exceeds 200 KB).

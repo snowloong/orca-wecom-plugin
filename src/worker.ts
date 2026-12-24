@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.5'
+export const PLUGIN_VERSION = '0.17.6'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -1223,11 +1223,14 @@ function recordReply(chatId: string, msgId: string, content: string, replyAt = D
   if (!text) return
   const entry = findMessageForReply(messageLog, chatId, msgId || undefined)
   if (!entry) return
-  const next = { ...entry, reply: text, replyAt }
-  delete next.progress
-  if (manual) next.manualReply = true
-  else delete next.manualReply
-  upsertMessage(next)
+  entry.reply = text
+  entry.replyAt = replyAt
+  entry.updatedAt = Date.now()
+  delete entry.progress
+  if (manual) entry.manualReply = true
+  else delete entry.manualReply
+  persistMessageEntry(entry)
+  broadcastChanged()
 }
 
 function describeParts(parts: InboundPart[]): string {
@@ -1916,6 +1919,7 @@ async function handoffTo(payload: {
       '   返回结果含 "ok":true 即已发出。',
       'B. 备用（发送一条普通消息，不会结束流式卡片）：',
       `   ${fallbackCommand}`,
+      `   用 B 时也请把回复正文写入 ${replyFile}，否则插件面板无法记录这次回复。`,
       '',
       '注意：企业微信 markdown 支持表格/标题/代码块/引用/列表/链接；不支持删除线(~~)和分割线(---)。',
       '只发给人看的内容，不要过程叙述、命令或 token 用量。',
@@ -1940,6 +1944,7 @@ async function handoffTo(payload: {
       '   A result containing "ok":true means it was sent.',
       'B. Fallback (sends a normal message; does not finish the streaming card):',
       `   ${fallbackCommand}`,
+      `   When using B, also write the reply body to ${replyFile}; otherwise the plugin panel cannot record this reply.`,
       '',
       'Note: WeCom markdown supports tables/headings/code blocks/quotes/lists/links; it does not support strikethrough (~~) or horizontal rules (---).',
       'Send only user-facing content, without process narration, commands or token usage.',
@@ -2537,6 +2542,60 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       } catch (e) {
         orca.log(`消息迁移到 SQLite 失败: ${e instanceof Error ? e.message : String(e)}`)
       }
+    }
+  }
+
+  // 启动对账：从 replies/<msgId>.md 补齐缺失回复，并清理已有回复上残留的 progress
+  if (messageLog.length) {
+    let changed = false
+    let fileFilled = 0
+    try {
+      const replyFiles = await readdir(dirs.replies).catch(() => [] as string[])
+      for (const file of replyFiles) {
+        if (!/^[A-Za-z0-9_-]+\.md$/.test(file)) continue
+        const msgId = file.slice(0, -3)
+        const entry = messageLog.find((item) => item.msgId === msgId)
+        if (!entry || entry.reply) continue
+        try {
+          const full = join(dirs.replies, file)
+          const raw = await readFile(full, 'utf8')
+          const text = clampDetailText(raw, MAX_REPLY_TEXT_CHARS)
+          if (!text) continue
+          const info = await stat(full).catch(() => null)
+          entry.reply = text
+          entry.replyAt = info && Number.isFinite(info.mtimeMs) ? Math.round(info.mtimeMs) : Date.now()
+          delete entry.progress
+          changed = true
+          fileFilled += 1
+        } catch {
+          /* ignore unreadable reply file */
+        }
+      }
+    } catch (e) {
+      orca.log(`replies 对账失败: ${e instanceof Error ? e.message : String(e)}`)
+    }
+    let cleanedProgress = 0
+    for (const entry of messageLog) {
+      if (entry.reply && entry.progress) {
+        delete entry.progress
+        changed = true
+        cleanedProgress += 1
+      }
+    }
+    if (changed) {
+      if (messageStore) {
+        try {
+          messageStore.replaceAll(sanitize(messageLog))
+        } catch (e) {
+          orca.log(`SQLite 保存对账结果失败: ${e instanceof Error ? e.message : String(e)}`)
+        }
+      } else {
+        void enqueueWrite(MESSAGES_KEY, async () => {
+          await orcaRef?.storage.set(MESSAGES_KEY, sanitize(messageLog)).catch(() => {})
+        })
+      }
+      if (fileFilled) orca.log(`已从 replies 目录回填 ${fileFilled} 条回复`)
+      if (cleanedProgress) orca.log(`已清理 ${cleanedProgress} 条已回复消息的过期进度`)
     }
   }
 
