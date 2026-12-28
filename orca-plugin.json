@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "wecom-bridge",
   "name": "WeCom Bot Bridge",
-  "version": "0.17.12",
+  "version": "0.17.13",
   "description": "Connect WeCom (企业微信) AI Bots to Orca over the long connection: multi-bot QR or manual setup, per-chat routing, images/files/voice, streaming replies and a message ledger.",
   "engines": {
     "orca": ">=1.4.259"

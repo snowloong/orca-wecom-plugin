@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.17.12** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.17.13** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bot Bridge 对话视图与直接回复](images/screenshot-panel.png)
 
@@ -12,7 +12,7 @@
 
 ## 快速开始（约 60 秒）
 
-前置条件：Orca `>= 1.4.259`（已开启插件）、一个企业微信 **API 模式智能机器人**（企微管理后台的 `Bot ID` + `Secret`）、已安装并授权的 `wecom-cli`，以及 `PATH` 里可用的 `orca` CLI 和 `python3`。
+前置条件：Orca `>= 1.4.259`（已开启插件）、一个企业微信 **API 模式智能机器人**（企微管理后台的 `Bot ID` + `Secret`）、已安装并授权的 `wecom-cli`，以及 `PATH` 里可用的 `orca` CLI。
 
 1. **安装**：Orca **设置 → 插件** → 搜索 **WeCom Bot Bridge** → **安装**，按提示批准所需权限。
 2. **接一个机器人**：打开 **WeCom Bot Bridge** 面板 → **Bot 连接 → 添加 Bot 连接** → 点 **生成二维码** 用企业微信扫码（或手动填 Bot ID + Secret），选择派发目标，**保存并连接**。
@@ -22,7 +22,12 @@
 
 ---
 
-## 最新更新（v0.17.12）
+## 最新更新（v0.17.13）
+
+- **去掉 `python3` 依赖**：推荐的 `wecom.reply` 命令改为纯 shell + `orca` CLI（十六进制传参）；`wecom.reply` 同时支持 `chatIdHex` / `msgIdHex` / `replyFile` / `replyFileHex`，并保留旧的 `chatId`/`content` 参数。
+- **首次运行引导**：未添加 Bot 连接前，消息页显示 3 步快速开始卡片。
+
+### v0.17.12
 
 - **面板内钩子开关**：配置页新增「wecom-cli 审计钩子」复选框，保存后立即生效（安装，或从备份恢复）。
 - **首次运行更友好**：缺少 `config.json` 时按「使用默认配置」处理，不再显示红色「配置错误」。
@@ -105,7 +110,7 @@ Orca 目标（Bot / worker / agent）处理消息
 - **Orca** `>= 1.4.259`，且插件功能已开启（Settings → Plugins → Turn on plugins）。
 - **企业微信 API 模式智能机器人**：在企业微信管理后台创建 API 模式（长连接）机器人，获取 `Bot ID` 和 `Secret`。
 - **一个可用的 Orca 目标**：可通过 `orca orchestration send` 送达，例如 Bot（`bot:<名字>`）、worker（`dispatch:<id>`）、Run（`run:<id>`）、聊天/终端 agent，或派发工作区里打开的默认 agent。用 `orcaTarget` / `orcaRoutes[].target` 配置。
-- **Orca CLI**（`orca` 可执行文件）；如果使用备用回复路径，还需要安装并授权 **`wecom-cli`**；推荐回复路径需要 **`python3`**。
+- **Orca CLI**（`orca` 可执行文件）；如果使用备用回复路径，还需要安装并授权 **`wecom-cli`**；推荐回复路径只需要 **`orca` CLI**（无 python3/node 依赖）。
 - **配置文件** `~/.wecom-bridge/config.json`（见下文）。集成面板可直接保存配置字段并创建/编辑/删除 Bot 连接；Secret 单独保存在 `~/.wecom-bridge/secrets.json`（`0600` 权限）。文件缺失或不可读时，面板会显示 `config error`。
 
 本机主要在 macOS（Apple Silicon）验证；其他系统请确保 `orca` / `wecom-cli` 在 `PATH` 中；`orcaWorktree`（默认当前聚焦工作区）和 `orcaPluginDir`（默认尝试插件 key）均为可选。
@@ -447,7 +452,7 @@ orca plugin dev request snowloong.wecom-bridge wecom.reply \
 | `Authentication failed` / `disconnected` / offline | Bot Secret 错误或过期、网络不可达，或同一 Bot ID 在别处连接被踢下线。 | 校验凭据；关闭重复连接；在面板点重连或调用 `wecom.reconnect`。 |
 | 消息显示 `failed` 且备注 `handoff 被拒绝` | 目标不存在、`default-agent` 在派发工作区找不到可用 agent，或 `orca orchestration` 拒绝派发终端。 | 检查面板备注、`orcaTarget`/`orcaRoutes[].target`、使用 `default-agent` 时先打开 agent，以及派发终端状态；修正后点重试。 |
 | 媒体失败备注 / 失败队列增长 | 下载/解密失败、网络问题、url 缺失或文件超过 200 MB。 | 网络恢复后在面板重试；url 过期请发送人重发；查看 `last media error`。 |
-| 派发成功但没收到回复 | Bot 没回复，或其回复命令失败（fork 插件 key 不同、`orcaPluginDir` 配置错误、缺 `python3`/`orca`，或备用 `wecom-cli` 缺失）。 | 查看 Bot 会话；用 `orca plugin list --json` 确认插件 key，若不是 `snowloong.wecom-bridge`/`local.wecom-bridge` 则覆盖 `orcaPluginDir`；看 `orca plugin logs`；确认 `wecom-cli` 已授权。 |
+| 派发成功但没收到回复 | Bot 没回复，或其回复命令失败（fork 插件 key 不同、`orcaPluginDir` 配置错误、缺 `orca` CLI，或备用 `wecom-cli` 缺失）。 | 查看 Bot 会话；用 `orca plugin list --json` 确认插件 key，若不是 `snowloong.wecom-bridge`/`local.wecom-bridge` 则覆盖 `orcaPluginDir`；看 `orca plugin logs`；确认 `wecom-cli` 已授权。 |
 | 出现 `当前工作区没有可用 agent` | `orcaTarget` 是 `default-agent`，但派发工作区没有打开的 agent。 | 在该工作区打开聊天/终端 agent，或配置明确的 `orcaTarget`（如 `orca_session_id:<id>`、`term_<handle>`、`dispatch:<id>`、`bot:<名字>`）。 |
 | 流式卡片很久才结束 | Bot 没用 `wecom.reply` 而走了 `wecom-cli`，或处理超过 8 分钟。 | 按 handoff 文本推荐路径调用 `wecom.reply`；超时后 worker 会结束卡片并说明，Bot 后续回复仍会作为普通消息到达。 |
 | 面板长时间 `queued > 0` | Bot handoff 慢（`orca orchestration send` 最长 90 秒超时）或媒体下载重试；同会话 FIFO 在等前一条消息。 | 等待当前派发；检查 Bot 是否可用；最多 3 个会话并发处理。 |

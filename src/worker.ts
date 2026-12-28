@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.12'
+export const PLUGIN_VERSION = '0.17.13'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -2108,8 +2108,25 @@ function hexOf(value: string): string {
   return Buffer.from(value, 'utf8').toString('hex')
 }
 
+function decodeHexField(data: unknown, key: string): string {
+  const raw = readStringField(data, key).trim()
+  if (!raw || raw.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(raw)) return ''
+  return Buffer.from(raw, 'hex').toString('utf8')
+}
+
 function replyFileFor(msgId: string): string {
   return join(dirs.replies, `${msgId.replace(/[^a-zA-Z0-9_-]/g, '_')}.md`)
+}
+
+/** 生成推荐的 wecom.reply 命令：纯 shell + orca CLI，不依赖 python3/node */
+export function buildReplyCommand(chatId: string, msgId: string, replyFile: string, targets: string[]): string {
+  const data = JSON.stringify({
+    chatIdHex: hexOf(chatId),
+    msgIdHex: hexOf(msgId),
+    replyFileHex: hexOf(replyFile),
+  })
+  const targetList = targets.map((target) => shellQuote(target)).join(' ')
+  return `out=''; hit=''; for t in ${targetList}; do out=$(orca plugin dev request "$t" wecom.reply --data ${shellQuote(data)} --json 2>&1); if [ $? -eq 0 ]; then hit="$out"; break; fi; done; printf '%s\\n' "\${hit:-$out}"`
 }
 
 /** 把一条企微消息作为 handoff 交给 Orca 目标 */
@@ -2129,11 +2146,7 @@ async function handoffTo(payload: {
     `${payload.where} · ${payload.who}: ${payload.text.slice(0, 40) || '(empty message)'}`
   )
   const replyFile = replyFileFor(payload.msgId)
-  const chatHex = hexOf(payload.chatId)
-  const msgHex = hexOf(payload.msgId)
-  const replyHex = hexOf(replyFile)
-  const targetHexes = replyTargets(cfg.pluginDir).map((target) => `"${hexOf(target)}"`).join(',')
-  const pyCommand = `python3 -c 'import json,subprocess; p=json.dumps({"chatId":bytes.fromhex("${chatHex}").decode(),"msgId":bytes.fromhex("${msgHex}").decode(),"content":open(bytes.fromhex("${replyHex}").decode(),encoding="utf-8").read()},ensure_ascii=False); ts=[bytes.fromhex(x).decode() for x in [${targetHexes}]]; rs=[subprocess.run(["orca","plugin","dev","request",t,"wecom.reply","--data",p,"--json"],capture_output=True,text=True) for t in ts]; hit=next((r for r in rs if r.returncode==0), None); print(hit.stdout if hit else (rs[-1].stdout or rs[-1].stderr))'`
+  const replyCommand = buildReplyCommand(payload.chatId, payload.msgId, replyFile, replyTargets(cfg.pluginDir))
   const fallbackCommand = `wecom-cli message aibot send --chat-id ${shellQuote(payload.chatId)} --msg-type markdown --markdown '{"content":"<${tr('回复内容', 'reply content')}>"}'`
   const defaultBody = tr(
     [
@@ -2149,7 +2162,7 @@ async function handoffTo(payload: {
       '回复方式（必须自己执行，二选一）：',
       'A. 推荐（会结束企业微信里「思考中/正在整理」的流式卡片，直接成为最终答复）：',
       `   先把回复正文写入 ${replyFile}，再执行：`,
-      `   ${pyCommand}`,
+      `   ${replyCommand}`,
       '   返回结果含 "ok":true 即已发出。',
       'B. 备用（发送一条普通消息，不会结束流式卡片）：',
       `   ${fallbackCommand}`,
@@ -2174,7 +2187,7 @@ async function handoffTo(payload: {
       'Reply method (you must execute one of these yourself):',
       'A. Recommended (finishes the WeCom streaming card with the final answer):',
       `   Write the reply body to ${replyFile}, then run:`,
-      `   ${pyCommand}`,
+      `   ${replyCommand}`,
       '   A result containing "ok":true means it was sent.',
       'B. Fallback (sends a normal message; does not finish the streaming card):',
       `   ${fallbackCommand}`,
@@ -2195,7 +2208,7 @@ async function handoffTo(payload: {
     who: payload.who,
     msgId: payload.msgId,
     replyFile,
-    replyCommand: pyCommand,
+    replyCommand,
     fallbackCommand,
     defaultBody,
     text: payload.text,
@@ -3483,9 +3496,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return sanitize({ ok: true, via: 'text', msgId: manualMsgId })
   })
   orca.panels.handle('wecom.reply', async (data: unknown) => {
-    const chatId = readStringField(data, 'chatId')
-    const msgId = readStringField(data, 'msgId')
-    const content = readStringField(data, 'content')
+    const chatId = readStringField(data, 'chatId') || decodeHexField(data, 'chatIdHex')
+    const msgId = readStringField(data, 'msgId') || decodeHexField(data, 'msgIdHex')
+    let content = readStringField(data, 'content')
+    if (!content) {
+      const replyFile = readStringField(data, 'replyFile') || decodeHexField(data, 'replyFileHex')
+      if (replyFile) content = await readFile(replyFile, 'utf8').catch(() => '')
+    }
     if (!chatId || !content) return { ok: false, error: tr('chatId 和 content 必填', 'chatId and content are required') }
     const streamMsgId = await finishStreamForChat(chatId, content, msgId || undefined)
     if (streamMsgId) {

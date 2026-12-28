@@ -1,5 +1,6 @@
 import { assert, test } from 'orca/testing'
 import {
+  buildReplyCommand,
   clampDetailText,
   clampSetting,
   findMessageForReply,
@@ -24,6 +25,21 @@ import {
   targetLabel,
   workspaceIdFromWorktree,
 } from './worker'
+
+test('builds a python-free wecom.reply command with hex payload', () => {
+  const command = buildReplyCommand('chat-1', 'msg-2', '/tmp/r eply/文件.md', ['snowloong.wecom-bridge', 'local.wecom-bridge'])
+  assert.equal(command.includes('python3'), false)
+  assert.ok(command.includes('for t in'))
+  assert.ok(command.includes("'snowloong.wecom-bridge'"))
+  assert.ok(command.includes("'local.wecom-bridge'"))
+  const data = JSON.stringify({
+    chatIdHex: Buffer.from('chat-1', 'utf8').toString('hex'),
+    msgIdHex: Buffer.from('msg-2', 'utf8').toString('hex'),
+    replyFileHex: Buffer.from('/tmp/r eply/文件.md', 'utf8').toString('hex'),
+  })
+  assert.ok(command.includes(data))
+  assert.ok(command.includes('wecom.reply'))
+})
 
 test('strips the wecom-cli audit hook and restores the original source', () => {
   const anchor = 'const require = createRequire(import.meta.url);'

@@ -95,6 +95,8 @@
   .banner.ok { background: var(--ok-bg); color: var(--ok); }
   .empty { border: 1px dashed var(--border); border-radius: var(--radius); padding: 22px 12px; text-align: center; color: var(--fg2); margin: 8px 0; }
   .empty b { display: block; color: var(--fg); font-size: 13px; margin-bottom: 3px; font-weight: 600; }
+  .onboard { text-align: left; padding: 16px; }
+  .onboard .onboard-steps { line-height: 1.8; margin: 8px 0 12px; }
   .search-wrap { position: relative; margin: 4px 0 8px; }
   .search-wrap input { padding-left: 28px; }
   .search-wrap svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; color: var(--fg2); }
@@ -614,6 +616,7 @@
       attImage: '图片', attFile: '文件', attVideo: '视频', attAudio: '语音',
       emptyAll: '还没有收到消息', emptyDelivered: '还没有已送达消息', emptyFailed: '没有失败消息', emptySearch: '没有匹配的消息',
       emptyDesc: '在企业微信里 @机器人 或单聊发送消息后，这里会出现记录。', emptyDescSearch: '试试其他关键词。',
+      onboardTitle: '快速开始（约 60 秒）', onboardStep1: '1. 在「Bot 连接」里扫码或手动添加企业微信 AI 机器人', onboardStep2: '2. 选择派发目标（默认 default-agent，需要工作区里有打开着的 agent）', onboardStep3: '3. 在企业微信里给机器人发消息，回复会流式返回到原会话', onboardGo: '去添加 Bot 连接',
       updatedAgo: '更新于 {time}', hintReply: '回复在企业微信原会话中完成', clearDone: '消息日志已清空（失败重试队列保留）',
       reconnecting: '正在重连…', reconnected: '已重连', reconnectFailed: '重连失败：{error}',
       retrying: '正在重试失败消息…', retryDone: '重试完成：成功 {succeeded}/{total}，失败 {failed}{skipped}，剩余 {remaining}',
@@ -689,6 +692,7 @@
       attImage: 'Image', attFile: 'File', attVideo: 'Video', attAudio: 'Audio',
       emptyAll: 'No messages yet', emptyDelivered: 'No delivered messages', emptyFailed: 'No failed messages', emptySearch: 'No matches',
       emptyDesc: 'Messages sent to the bot with @mention or in a direct chat will appear here.', emptyDescSearch: 'Try another keyword.',
+      onboardTitle: 'Quick start (about 60 s)', onboardStep1: '1. In Bot connections, scan the QR code or add a WeCom AI Bot manually', onboardStep2: '2. Pick a dispatch target (default-agent needs an open agent in your workspace)', onboardStep3: '3. Message the bot in WeCom — replies stream back to the same chat', onboardGo: 'Add a bot connection',
       updatedAgo: 'Updated {time}', hintReply: 'Replies are sent in the original WeCom chat', clearDone: 'Message log cleared (failed retry queue kept)',
       reconnecting: 'Reconnecting…', reconnected: 'Reconnected', reconnectFailed: 'Reconnect failed: {error}',
       retrying: 'Retrying failed messages…', retryDone: 'Retry done: {succeeded}/{total} succeeded, {failed} failed{skipped}, {remaining} remaining',
@@ -1695,9 +1699,15 @@
       var shown = convs.filter(function (c) { return conversationInFilter(c) && conversationMatches(c); });
       if (!shown.length) {
         var q = String(state.query || '').trim();
-        var title = q ? t('emptySearch') : (state.filter === 'failed' ? t('emptyFailed') : state.filter === 'delivered' ? t('emptyDelivered') : t('emptyAll'));
-        var desc = q ? t('emptyDescSearch') : t('emptyDesc');
-        $('msgList').innerHTML = '<div class="empty"><b>' + esc(title) + '</b>' + esc(desc) + '</div>';
+        if (!q && state.filter !== 'failed' && state.filter !== 'delivered' && !(state.connections || []).length) {
+          $('msgList').innerHTML = '<div class="empty onboard"><b>' + esc(t('onboardTitle')) + '</b>' +
+            '<div class="onboard-steps">' + esc(t('onboardStep1')) + '<br>' + esc(t('onboardStep2')) + '<br>' + esc(t('onboardStep3')) + '</div>' +
+            '<button type="button" data-go-bots>' + esc(t('onboardGo')) + '</button></div>';
+        } else {
+          var title = q ? t('emptySearch') : (state.filter === 'failed' ? t('emptyFailed') : state.filter === 'delivered' ? t('emptyDelivered') : t('emptyAll'));
+          var desc = q ? t('emptyDescSearch') : t('emptyDesc');
+          $('msgList').innerHTML = '<div class="empty"><b>' + esc(title) + '</b>' + esc(desc) + '</div>';
+        }
       } else {
         $('msgList').innerHTML = renderConversationList(shown);
       }
@@ -2411,6 +2421,7 @@
   $('msgList').addEventListener('click', function (event) {
     var el = event.target;
     if (!el || !el.closest) return;
+    if (el.closest('[data-go-bots]')) { switchTab('bots'); return; }
     var clearChat = el.closest('[data-clear-failed-chat]');
     if (clearChat) {
       event.preventDefault();

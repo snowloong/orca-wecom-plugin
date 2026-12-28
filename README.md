@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.17.12** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.13** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bot Bridge conversation view and reply](images/screenshot-panel.png)
 
@@ -12,7 +12,7 @@ A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCo
 
 ## Quick start (about 60 seconds)
 
-Prerequisites: Orca `>= 1.4.259` with plugins enabled, a WeCom **API-mode AI Bot** (`Bot ID` + `Secret` from the WeCom admin console), `wecom-cli` installed and authorized, and `orca` CLI + `python3` on `PATH`.
+Prerequisites: Orca `>= 1.4.259` with plugins enabled, a WeCom **API-mode AI Bot** (`Bot ID` + `Secret` from the WeCom admin console), `wecom-cli` installed and authorized, and `orca` CLI on `PATH`.
 
 1. **Install**: Orca **Settings → Plugins** → search **WeCom Bot Bridge** → **Install**, then approve the capabilities it asks for.
 2. **Connect a bot**: open the **WeCom Bot Bridge** panel → **Bot connections → Add a bot connection** → **Generate QR code** and scan it with WeCom (or enter Bot ID + Secret manually), pick a dispatch target, **Save and connect**.
@@ -22,7 +22,12 @@ A single bot works without hand-writing `config.json`: use the **Configuration**
 
 ---
 
-## Latest changes (v0.17.12)
+## Latest changes (v0.17.13)
+
+- **No `python3` dependency**: the recommended `wecom.reply` command is now plain shell + `orca` CLI (hex-encoded payload); `wecom.reply` also accepts `chatIdHex` / `msgIdHex` / `replyFile` / `replyFileHex` while keeping the old `chatId`/`content` payload.
+- **First-run checklist**: the Messages tab shows a 3-step quick-start card until the first bot connection is added.
+
+### v0.17.12
 
 - **Hook switch in the panel**: Configuration now shows the `wecom-cli audit hook` toggle; saving applies it immediately (install, or restore from backup).
 - **First-run friendliness**: a missing `config.json` is treated as “use defaults” instead of a red `config error`.
@@ -105,7 +110,7 @@ Key properties:
 - **Orca** `>= 1.4.259` with plugins enabled (Settings → Plugins → Turn on plugins).
 - **WeCom API-mode AI Bot** (智能机器人, long-connection/API mode): `Bot ID` and `Secret` from the WeCom admin console.
 - **An Orca target** reachable through `orca orchestration send`: a Bot (`bot:<name>`), a worker (`dispatch:<id>`), a Run (`run:<id>`), a chat/terminal agent, or an open default agent in the dispatcher workspace. Configure via `orcaTarget` / `orcaRoutes[].target`.
-- **Orca CLI** `orca` executable on the host, plus `wecom-cli` installed and authorized if you use the fallback reply path, and `python3` for the recommended `wecom.reply` command.
+- **Orca CLI** `orca` executable on the host, plus `wecom-cli` installed and authorized if you use the fallback reply path. The recommended `wecom.reply` command only needs the `orca` CLI (no python3/node dependency).
 - **Config file** at `~/.wecom-bridge/config.json` (see below). The integrated panel can save config fields and create/edit/remove bot connections; Secrets are stored separately in `~/.wecom-bridge/secrets.json` (mode `0600`). The worker logs `configError` in the panel when the config is missing or unreadable.
 
 Tested on macOS (Apple Silicon). Other hosts may need `orca` / `wecom-cli` in `PATH`; `orcaWorktree` is optional (focused-workspace fallback) and `orcaPluginDir` is optional (plugin-key fallback).
@@ -447,7 +452,7 @@ If the streaming card is still active, `via` is `"stream"`; otherwise the worker
 | `Authentication failed` / `disconnected` / offline | Wrong or expired bot secret, network blocked, or another client opened the same Bot ID (new connection kicks the old one). | Verify credentials; close duplicate connections; click Reconnect in the panel or `wecom.reconnect`. |
 | Message row shows `failed` after `handoff 被拒绝` | Bot name does not exist / `orca orchestration` refused the sender terminal. | Check the Note in the panel, `orcaTarget`/`orcaRoutes[].target`, and dispatcher terminal health; use Retry after fixing. |
 | Media failure note / failed queue grows | Download/decryption error, network issue, URL missing, or > 200 MB file. | Retry from the panel after network recovers; ask sender to resend if URL expired; check `last media error`. |
-| Handoff succeeded, reply missing | Bot did not reply, or its reply command failed (fork installed under another key, wrong `orcaPluginDir`, missing `python3`/`orca`, or fallback `wecom-cli` missing). | Check the bot chat; run `orca plugin list --json` to verify the plugin key and override `orcaPluginDir` if it is not `snowloong.wecom-bridge`/`local.wecom-bridge`; check `orca plugin logs`; ensure `wecom-cli` is authorized. |
+| Handoff succeeded, reply missing | Bot did not reply, or its reply command failed (fork installed under another key, wrong `orcaPluginDir`, missing `orca` CLI, or fallback `wecom-cli` missing). | Check the bot chat; run `orca plugin list --json` to verify the plugin key and override `orcaPluginDir` if it is not `snowloong.wecom-bridge`/`local.wecom-bridge`; check `orca plugin logs`; ensure `wecom-cli` is authorized. |
 | `当前工作区没有可用 agent` | `orcaTarget` is `default-agent` but no open agent exists in the dispatcher workspace. | Open a chat/terminal agent in that workspace or set an explicit `orcaTarget` (for example `orca_session_id:<id>`, `term_<handle>`, `dispatch:<id>`, or `bot:<name>`). |
 | Stream card stays until timeout | Bot replied via `wecom-cli` instead of `wecom.reply`, or took > 8 minutes. | Use the recommended `wecom.reply` path in the handoff body; after 8 min the worker ends the card with a timeout note and bot replies still arrive as normal messages. |
 | Panel shows `queued > 0` for long time | Bot handoff slow (`orca orchestration send` up to 90 s timeout) or media download retries; per-chat FIFO waits for earlier message in same chat. | Wait for current handoff; check bot availability; up to 3 chats process concurrently. |
