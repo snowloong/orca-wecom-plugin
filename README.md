@@ -1,16 +1,35 @@
-# WeCom Bridge for Orca
+# WeCom Bot Bridge for Orca
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.17.10** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.11** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
-![WeCom Bridge conversation view and reply](images/screenshot-panel.png)
+![WeCom Bot Bridge conversation view and reply](images/screenshot-panel.png)
 
 A trusted-worker plugin for [Orca](https://orca.dev) that holds one or more WeCom (企业微信) API-mode long connections (WebSocket) and hands every inbound message to an Orca target: a Bot, a supervised worker/dispatch, a coordinator Run, or a chat/terminal agent (including the workspace's default agent). The target handles the message in Orca and replies in the original WeCom conversation.
 
 ---
 
-## Latest changes (v0.17.10)
+## Quick start (about 60 seconds)
+
+Prerequisites: Orca `>= 1.4.259` with plugins enabled, a WeCom **API-mode AI Bot** (`Bot ID` + `Secret` from the WeCom admin console), `wecom-cli` installed and authorized, and `orca` CLI + `python3` on `PATH`.
+
+1. **Install**: Orca **Settings → Plugins** → search **WeCom Bot Bridge** → **Install**, then approve the capabilities it asks for.
+2. **Connect a bot**: open the **WeCom Bot Bridge** panel → **Bot connections → Add a bot connection** → **Generate QR code** and scan it with WeCom (or enter Bot ID + Secret manually), pick a dispatch target, **Save and connect**.
+3. **Message the bot in WeCom**: the plugin hands the message to your Orca target (`default-agent` picks the most active open agent in the dispatcher workspace) and streams the reply back to the same chat.
+
+A single bot works without hand-writing `config.json`: use the **Configuration** tab for routes, timeouts and prompts, or edit `~/.wecom-bridge/config.json` (§4.2).
+
+---
+
+## Latest changes (v0.17.11)
+
+- **Renamed to WeCom Bot Bridge**: display name only — plugin id (`snowloong.wecom-bridge`), plugin key, config, data paths and existing installs are unchanged.
+- **Optional `wecom-cli` audit hook**: new `wecomCliAuditHook` config flag (default `true`). Set it to `false` to skip installing the audit hook into the local `wecom-cli` JS entry; an existing hook is restored from its backup.
+- **Shorter marketplace description**: no longer truncated in the Orca plugin directory.
+- **Quick start** at the top of both READMEs and issue templates for bug reports.
+
+### v0.17.10
 
 - **Conversation view**: the Messages tab is now a chat list grouped by `chatId` (direct chat / group), showing the latest reply or message preview, time and message count; opening a conversation renders a WeCom/WeChat-style thread with right-aligned user bubbles, left-aligned WeCom-bot reply bubbles, timestamps, reply placeholders and per-message collapsible metadata (time, sender, role/target, WeCom bot, state, note, media errors, `chatId`, `msgId`).
 - **Sender, WeCom bot and role**: conversation names come from `wecom-cli message aibot sessions list` (direct chat = contact name, group = group name) and the WeCom bot name is read from the same identity context; user bubbles show the sender name (falling back to the full userid), reply bubbles/chat header show the bot name + masked BotID, and the Orca task target is labelled **Role** (not "bot"). User avatars are generated initial-letter avatars because the WeCom API exposes no avatar URL.
@@ -70,7 +89,7 @@ Key properties:
 - **Retry / recovery**: panel retry re-fetches media and re-dispatches failed messages (`[重试补发]` prefix when the original handoff already succeeded); reconnect rebuilds the connection and dispatcher terminal; mutex-guarded.
 - **Security**: raw WebSocket frames are never logged (message text, media URLs, `aeskey` stay out of plugin logs); reply commands pass `chatId` / `msgId` / paths as hex-encoded arguments; each message has its own reply file; no shared `/tmp/reply.md`.
 - **Observability**: `wecom.status` / `wecom.changed` report connection + route + queue health; status bar switches to warning tone when failures are queued; `wecom.diagnostics` returns a redacted support snapshot.
-- **Command palette**: `WeCom Bridge: Show Status`, `WeCom Bridge: Reconnect`, and `WeCom Bridge: Retry Failed Messages`; clicking the status bar item runs Show Status.
+- **Command palette**: `WeCom Bot Bridge: Show Status`, `WeCom Bot Bridge: Reconnect`, and `WeCom Bot Bridge: Retry Failed Messages`; clicking the status bar item runs Show Status.
 
 ---
 
@@ -138,7 +157,7 @@ orca plugin restart <plugin-key> --json
 
 #### Recommended: add bots in the integrated Orca panel (multi-bot supported)
 
-1. Open **WeCom Bridge → Bot connections → Add a bot connection**.
+1. Open **WeCom Bot Bridge → Bot connections → Add a bot connection**.
 2. Pick a mode at the top of the card:
    - **Scan QR code** — click the full-width blue **Generate QR code** button, scan with WeCom, then fill in the connection name and dispatch target and click **Save and connect**. While a QR session is active the button reads **Regenerate QR code**; progress and errors stay inline in the card.
    - **Enter parameters manually** — fill in the connection name, BotID, Secret, dispatch target and enabled state, then click **Save connection**.
@@ -229,6 +248,7 @@ All optional fields below can be added to the same `config.json`. Values are cla
 | `inboxRetentionDays` | `7` | `0`–`3650` | Delete entries in `inbox/` and `replies/` older than this on startup. `0` disables automatic cleanup. |
 | `maxMediaMB` | `200` | `1`–`2048` | Maximum decrypted media size per attachment. |
 | `language` | `auto` | `auto` \| `zh` \| `en` | Interface and generated-message language. `auto` follows Orca's UI locale reported by the panel; `zh` / `en` force Chinese or English. The panel re-renders immediately after saving; worker streaming cards, notifications, status bar, QR errors, handoff prompts and ledger notes use the same language. |
+| `wecomCliAuditHook` | `true` | `true` \| `false` | Install the small audit hook into the local `wecom-cli` JS entry (backup `wecom.js.bridge-backup`) so external `wecom-cli` sends show up in the ledger. Set to `false` to skip installing it; an existing hook is restored from backup. |
 | `handoffPrompt` | built-in prompt | string | Optional full replacement for the handoff body sent to the Orca target. Supports placeholders below. |
 | `replyPrompt` | `""` | string | Optional extra instructions appended to every handoff (after the built-in body or `handoffPrompt`) under “附加回复要求（来自插件配置 replyPrompt）”. |
 
@@ -254,7 +274,7 @@ Example tuning and prompt block:
 ### 4.3 Check that it works
 
 1. Reload/restart the plugin.
-2. Open the panel: **Orca → Plugins → WeCom Bridge**, or:
+2. Open the panel: **Orca → Plugins → WeCom Bot Bridge**, or:
 
    ```sh
    orca plugin open <plugin-key> --panel wecom-bridge --json
@@ -312,9 +332,9 @@ Important for bots:
 - Do not use a shared `/tmp/reply.md`; the worker gives each message its own file under `~/.wecom-bridge/replies/`.
 - The handoff body embeds IDs and paths as hex strings so special characters cannot break the shell/Python command.
 
-### 5.3 Orca panel (WeCom Bridge)
+### 5.3 Orca panel (WeCom Bot Bridge)
 
-Open **WeCom Bridge** from Orca's right sidebar (panel id `wecom-bridge`). Everything is in this single panel; there is no separate configuration tab.
+Open **WeCom Bot Bridge** from Orca's right sidebar (panel id `wecom-bridge`). Everything is in this single panel; there is no separate configuration tab.
 
 Header and live status:
 
@@ -346,9 +366,9 @@ Config tab:
 
 ### 5.4 Command palette
 
-- **WeCom Bridge: Show Status** — shows a desktop notification and returns a one-line status (connection, target, handled, failed queue). Clicking the status bar item runs this command.
-- **WeCom Bridge: Reconnect** — reconnects the long connection and refreshes the dispatcher terminal.
-- **WeCom Bridge: Retry Failed Messages** — runs the same failed-queue retry as the panel button.
+- **WeCom Bot Bridge: Show Status** — shows a desktop notification and returns a one-line status (connection, target, handled, failed queue). Clicking the status bar item runs this command.
+- **WeCom Bot Bridge: Reconnect** — reconnects the long connection and refreshes the dispatcher terminal.
+- **WeCom Bot Bridge: Retry Failed Messages** — runs the same failed-queue retry as the panel button.
 
 ### 5.5 Worker / panel requests (for automation and bots)
 

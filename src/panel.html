@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WeCom Bridge</title>
+<title>WeCom Bot Bridge</title>
 <style>
   :root {
     --bg: var(--orca-background, #ffffff);
@@ -313,7 +313,7 @@
 </head>
 <body>
   <div class="header">
-    <h1 data-i18n="appTitle">WeCom Bridge</h1>
+    <h1 data-i18n="appTitle">WeCom Bot Bridge</h1>
     <span id="statusPill" class="pill">Loading…</span>
     <div class="header-actions">
       <button id="btnReconnect" class="ghost" data-i18n-title="reconnectHint" data-i18n-aria="reconnectHint" aria-label="Reconnect"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg></button>
@@ -581,7 +581,7 @@
   'use strict';
   var I18N = {
     zh: {
-      appTitle: 'WeCom Bridge', loading: '加载中…', connected: '已连接', offline: '离线',
+      appTitle: 'WeCom Bot Bridge', loading: '加载中…', connected: '已连接', offline: '离线',
       connectedCount: '已连接 {connected}/{total}', reconnectHint: '重连企业微信长连接', retryHint: '重试失败消息',
       retryHintCount: '重试 {n} 条失败消息', refreshHint: '刷新', clearHint: '清空消息日志', cancel: '取消', cancelEdit: '取消编辑',
       subtitle: 'dispatcher → {target} · {handled} 条已交给 Orca{extra}', botsExtra: ' · {n} 个 Bot',
@@ -654,7 +654,7 @@
       configLoading: '加载中…'
     },
     en: {
-      appTitle: 'WeCom Bridge', loading: 'Loading…', connected: 'Connected', offline: 'Offline',
+      appTitle: 'WeCom Bot Bridge', loading: 'Loading…', connected: 'Connected', offline: 'Offline',
       connectedCount: 'Connected {connected}/{total}', reconnectHint: 'Reconnect WeCom long connection', retryHint: 'Retry failed messages',
       retryHintCount: 'Retry {n} failed message(s)', refreshHint: 'Refresh', clearHint: 'Clear message log', cancel: 'Cancel', cancelEdit: 'Cancel edit',
       subtitle: 'dispatcher → {target} · {handled} sent to Orca{extra}', botsExtra: ' · {n} Bot(s)',

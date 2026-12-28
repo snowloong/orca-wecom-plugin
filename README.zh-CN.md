@@ -1,16 +1,35 @@
-# WeCom Bridge for Orca（企业微信 ↔ Orca 机器人桥接插件）
+# WeCom Bot Bridge for Orca（企业微信 ↔ Orca 机器人桥接插件）
 
 [English](./README.md) | 简体中文
 
-版本 **0.17.10** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.17.11** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
-![WeCom Bridge 对话视图与直接回复](images/screenshot-panel.png)
+![WeCom Bot Bridge 对话视图与直接回复](images/screenshot-panel.png)
 
 这是一个 Orca 的 `trusted-worker` 插件：它持有一个或多个企业微信（WeCom）API 模式的长连接（WebSocket），把每一条收到的消息通过 `orca orchestration send --type handoff` 交给一个 Orca 目标：Bot、受管 worker/dispatch、协调者 Run，或聊天/终端 agent（也包括当前工作区的默认 agent）。目标在 Orca 里处理消息，并在原企业微信会话里回复。
 
 ---
 
-## 最新更新（v0.17.10）
+## 快速开始（约 60 秒）
+
+前置条件：Orca `>= 1.4.259`（已开启插件）、一个企业微信 **API 模式智能机器人**（企微管理后台的 `Bot ID` + `Secret`）、已安装并授权的 `wecom-cli`，以及 `PATH` 里可用的 `orca` CLI 和 `python3`。
+
+1. **安装**：Orca **设置 → 插件** → 搜索 **WeCom Bot Bridge** → **安装**，按提示批准所需权限。
+2. **接一个机器人**：打开 **WeCom Bot Bridge** 面板 → **Bot 连接 → 添加 Bot 连接** → 点 **生成二维码** 用企业微信扫码（或手动填 Bot ID + Secret），选择派发目标，**保存并连接**。
+3. **在企微里给机器人发消息**：插件会把消息交给 Orca 目标（`default-agent` 取派发工作区里最活跃的 open agent），并把回复流式发回原会话。
+
+单 Bot 场景不需要手写 `config.json`：路由、超时、提示词等在面板 **配置** 页修改，或编辑 `~/.wecom-bridge/config.json`（见 §4.2）。
+
+---
+
+## 最新更新（v0.17.11）
+
+- **更名为 WeCom Bot Bridge**：仅改展示名——插件 id（`snowloong.wecom-bridge`）、插件 key、配置、数据路径与已安装用户均不受影响。
+- **可选的 `wecom-cli` 审计钩子**：新增 `wecomCliAuditHook` 配置项（默认 `true`）。设为 `false` 可跳过向本机 `wecom-cli` JS 入口安装钩子；已安装的钩子会从备份恢复。
+- **更精简的市场描述**：在 Orca 插件目录不再被截断。
+- **中英文 README 顶部加入快速开始**，并新增 bug 反馈 issue 模板。
+
+### v0.17.10
 
 - **会话视图**：消息页改为按 `chatId` 分组的会话列表（单聊 / 群聊），显示最新回复或消息预览、时间与消息数；点开会话后以企业微信/微信式气泡展示对话——用户消息在右、企业微信机器人回复在左，带时间分隔、等待/暂无回复占位，以及每条消息可折叠的元数据（时间、发送人、角色/目标、企业微信机器人、状态、备注、媒体错误、`chatId`、`msgId`）。
 - **发送人、企业微信机器人与角色分开显示**：会话名称来自 `wecom-cli message aibot sessions list`（单聊为联系人姓名、群聊为群名），企业微信机器人名称也取自同一身份信息；用户气泡显示发送人姓名（无姓名时回退完整 userid），回复气泡/会话头显示机器人名称 + 脱敏 BotID，Orca 处理目标标注为「角色」（不再叫 bot）。由于企业微信接口不提供用户头像 URL，用户头像使用姓名首字母生成。
@@ -70,7 +89,7 @@ Orca 目标（Bot / worker / agent）处理消息
 - **重试与恢复**：面板上的失败重试会重新下载媒体并重发失败消息（原本已经派发成功、仅媒体失败的会加 `[重试补发]` 前缀）；重连会重建长连接并刷新派发终端；重试/重连均有互斥保护。
 - **安全**：原始 WebSocket frame 不会进入插件日志（消息正文、媒体 URL、`aeskey` 均不落日志）；回复命令中的 `chatId` / `msgId` / 路径以十六进制编码传参；每条消息使用独立的回复文件，不再共用 `/tmp/reply.md`。
 - **可观测性**：`wecom.status` / `wecom.changed` 返回连接、路由、队列健康度；有失败消息排队时状态栏切换为 warning；`wecom.diagnostics` 返回脱敏的支持快照。
-- **命令面板**：`WeCom Bridge: Show Status`、`WeCom Bridge: Reconnect`、`WeCom Bridge: Retry Failed Messages`；点击状态栏项也会执行 Show Status。
+- **命令面板**：`WeCom Bot Bridge: Show Status`、`WeCom Bot Bridge: Reconnect`、`WeCom Bot Bridge: Retry Failed Messages`；点击状态栏项也会执行 Show Status。
 
 ---
 
@@ -138,7 +157,7 @@ orca plugin restart <plugin-key> --json
 
 #### 推荐：在 Orca 集成面板里直接添加 Bot（支持多个）
 
-1. 打开 **WeCom Bridge → Bot 连接（Bot connections）→ 添加 Bot 连接**。
+1. 打开 **WeCom Bot Bridge → Bot 连接（Bot connections）→ 添加 Bot 连接**。
 2. 在卡片顶部选择模式：
    - **二维码扫码** — 点击全宽蓝色 **生成二维码**，用企业微信扫码后填写连接名称和派发目标，再点击 **保存并连接**。扫码会话期间按钮变为 **重新生成二维码**，进度和错误都显示在卡片内。
    - **手动填写参数** — 填写连接名称、BotID、Secret、派发目标和是否启用，然后点击 **保存连接**。
@@ -229,6 +248,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 | `inboxRetentionDays` | `7` | `0`–`3650` | 启动时清理 `inbox/`、`replies/` 中超过该天数的条目；`0` 表示关闭自动清理。 |
 | `maxMediaMB` | `200` | `1`–`2048` | 单个媒体附件解密后的最大体积（MB）。 |
 | `language` | `auto` | `auto` \| `zh` \| `en` | 界面与生成消息的语言。`auto` 跟随面板读取到的 Orca 界面语言；`zh` / `en` 强制中文或英文。保存后界面立即切换；worker 的流式卡片、通知、状态栏、扫码错误、handoff 提示词和账本备注也使用同一语言。 |
+| `wecomCliAuditHook` | `true` | `true` \| `false` | 是否给本机 `wecom-cli` JS 入口安装审计钩子（备份为 `wecom.js.bridge-backup`），用于把外部 `wecom-cli` 发送记入账本。设为 `false` 跳过安装，已安装的钩子会从备份恢复。 |
 | `handoffPrompt` | 内置提示词 | 字符串 | 可选的完整 handoff 正文模板，替换发给 Orca 目标的默认提示词；支持下方占位符。 |
 | `replyPrompt` | `""` | 字符串 | 可选的附加回复要求，会追加到每次 handoff 末尾（默认正文或 `handoffPrompt` 之后），标题为“附加回复要求（来自插件配置 replyPrompt）”。 |
 
@@ -254,7 +274,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 ### 4.3 验证是否工作
 
 1. 重载/重启插件。
-2. 打开侧边栏面板：**Orca → Plugins → WeCom Bridge**，或执行：
+2. 打开侧边栏面板：**Orca → Plugins → WeCom Bot Bridge**，或执行：
 
    ```sh
    orca plugin open <plugin-key> --panel wecom-bridge --json
@@ -312,9 +332,9 @@ worker 通过 `handoff` 把 `chatId`、发送人（`who`）、`msgId`、解析�
 - 不要再用共享的 `/tmp/reply.md`；worker 为每条消息提供独立回复文件。
 - handoff 文本里的 ID 和路径使用十六进制编码，避免特殊字符破坏 shell/Python 命令。
 
-### 5.3 Orca 面板（WeCom Bridge）
+### 5.3 Orca 面板（WeCom Bot Bridge）
 
-从 Orca 右侧边栏打开 **WeCom Bridge**（面板 id `wecom-bridge`）。所有功能都在这个面板内，不再单独开配置页签。
+从 Orca 右侧边栏打开 **WeCom Bot Bridge**（面板 id `wecom-bridge`）。所有功能都在这个面板内，不再单独开配置页签。
 
 顶部与状态：
 
@@ -346,9 +366,9 @@ Bot 连接页签：
 
 ### 5.4 命令面板
 
-- **WeCom Bridge: Show Status** — 弹出状态通知并返回一行摘要（连接、目标、成功派发数、失败队列）。点击状态栏项也会执行该命令。
-- **WeCom Bridge: Reconnect** — 重连长连接并刷新派发终端。
-- **WeCom Bridge: Retry Failed Messages** — 与面板按钮相同的失败队列重试。
+- **WeCom Bot Bridge: Show Status** — 弹出状态通知并返回一行摘要（连接、目标、成功派发数、失败队列）。点击状态栏项也会执行该命令。
+- **WeCom Bot Bridge: Reconnect** — 重连长连接并刷新派发终端。
+- **WeCom Bot Bridge: Retry Failed Messages** — 与面板按钮相同的失败队列重试。
 
 ### 5.5 Worker / 面板请求（自动化与 Bot 集成）
 

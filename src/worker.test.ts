@@ -4,6 +4,7 @@ import {
   clampSetting,
   findMessageForReply,
   isDefaultAgentSpec,
+  normalizeBooleanSetting,
   normalizeLanguageSetting,
   normalizeTargetAddress,
   parseChatSessionsOutput,
@@ -22,6 +23,17 @@ import {
   targetLabel,
   workspaceIdFromWorktree,
 } from './worker'
+
+test('normalizes wecomCliAuditHook boolean settings', () => {
+  assert.equal(normalizeBooleanSetting(undefined, true), true)
+  assert.equal(normalizeBooleanSetting(false, true), false)
+  assert.equal(normalizeBooleanSetting('false', true), false)
+  assert.equal(normalizeBooleanSetting('0', true), false)
+  assert.equal(normalizeBooleanSetting('true', false), true)
+  assert.equal(normalizeBooleanSetting('on', false), true)
+  assert.equal(normalizeBooleanSetting('weird', true), true)
+  assert.equal(normalizeBooleanSetting('weird', false), false)
+})
 
 test('parses mixed text/image/file in wire order', () => {
   const parts = parseParts({

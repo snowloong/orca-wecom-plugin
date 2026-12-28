@@ -1,4 +1,4 @@
-// WeCom Bridge — 持有企业微信长连接，把消息派给 Orca 目标（Bot / worker / agent）。
+// WeCom Bot Bridge — 持有企业微信长连接，把消息派给 Orca 目标（Bot / worker / agent）。
 //
 // 架构：
 //   企微 @机器人 → 本 worker（wss 长连接，唯一持有者）
@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.10'
+export const PLUGIN_VERSION = '0.17.11'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -194,6 +194,14 @@ export function normalizeLanguageSetting(value: unknown): LanguageSetting {
   if (raw === 'zh' || raw.startsWith('zh-') || raw.startsWith('zh_') || raw === 'chinese' || raw === '中文') return 'zh'
   if (raw === 'en' || raw.startsWith('en-') || raw.startsWith('en_') || raw === 'english') return 'en'
   return 'auto'
+}
+
+export function normalizeBooleanSetting(value: unknown, fallback: boolean): boolean {
+  if (typeof value === 'boolean') return value
+  const raw = String(value ?? '').trim().toLowerCase()
+  if (['true', '1', 'yes', 'on'].includes(raw)) return true
+  if (['false', '0', 'no', 'off'].includes(raw)) return false
+  return fallback
 }
 
 export function resolveLanguage(locale?: string): UiLanguage {
@@ -213,6 +221,7 @@ type RuntimeSettings = {
   handoffPrompt: string
   replyPrompt: string
   language: LanguageSetting
+  wecomCliAuditHook: boolean
 }
 
 const settings: RuntimeSettings = {
@@ -227,6 +236,7 @@ const settings: RuntimeSettings = {
   handoffPrompt: '',
   replyPrompt: '',
   language: 'auto',
+  wecomCliAuditHook: true,
 }
 
 let orcaLocaleHint = ''
@@ -508,6 +518,7 @@ function applyConfigObject(parsed: unknown): boolean {
   if (has('handoffPrompt')) settings.handoffPrompt = typeof obj.handoffPrompt === 'string' ? obj.handoffPrompt : ''
   if (has('replyPrompt')) settings.replyPrompt = typeof obj.replyPrompt === 'string' ? obj.replyPrompt : ''
   settings.language = has('language') ? normalizeLanguageSetting(obj.language) : 'auto'
+  settings.wecomCliAuditHook = has('wecomCliAuditHook') ? normalizeBooleanSetting(obj.wecomCliAuditHook, true) : true
   if (has('orcaRoutes')) cfg.routes = normalizeRouteList(obj.orcaRoutes)
   return worktreeConfigured
 }
@@ -612,6 +623,7 @@ function configView(): Record<string, unknown> {
     handoffPrompt: settings.handoffPrompt,
     replyPrompt: settings.replyPrompt,
     language: settings.language,
+    wecomCliAuditHook: settings.wecomCliAuditHook,
     orcaRoutes: cfg.routes,
     configPath: CONFIG_FILE,
     secretsPath: SECRETS_FILE,
@@ -1116,6 +1128,7 @@ function upsertMessage(entry: MessageEntry): void {
 }
 
 const WECOM_CLI_HOOK_MARKER = 'wecom-bridge-audit-hook:v1'
+const WECOM_CLI_HOOK_END_MARKER = 'wecom-bridge-audit-hook-end:v1'
 let cliAuditTimer: ReturnType<typeof setInterval> | undefined
 let processingCliAudit = false
 
@@ -1189,6 +1202,10 @@ async function findWecomCliScript(): Promise<string> {
 
 /** 给全局 wecom-cli JS 入口安装审计钩子：发送类命令把参数落到 <dataDir>/cli-audit/ */
 async function ensureWecomCliHook(): Promise<void> {
+  if (!settings.wecomCliAuditHook) {
+    await removeWecomCliHook()
+    return
+  }
   try {
     const script = await findWecomCliScript()
     if (!script) {
@@ -1220,6 +1237,7 @@ async function ensureWecomCliHook(): Promise<void> {
       '    }',
       '  }',
       '} catch (e) {}',
+      `// ${WECOM_CLI_HOOK_END_MARKER}`,
       '',
     ].join('\n')
     await writeFile(`${script}.bridge-backup`, source, { mode: 0o600 }).catch(() => {})
@@ -1227,6 +1245,37 @@ async function ensureWecomCliHook(): Promise<void> {
     orcaRef?.log(`已安装 wecom-cli 审计钩子: ${script}`)
   } catch (e) {
     orcaRef?.log(`安装 wecom-cli 审计钩子失败: ${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+
+/** 移除 wecom-cli 审计钩子：优先按起止标记精确删除，旧版钩子回退到备份文件恢复 */
+async function removeWecomCliHook(): Promise<void> {
+  try {
+    const script = await findWecomCliScript()
+    if (!script) return
+    const source = await readFile(script, 'utf8')
+    if (!source.includes(WECOM_CLI_HOOK_MARKER)) return
+    const startIdx = source.indexOf(`// ${WECOM_CLI_HOOK_MARKER}`)
+    const endIdx = source.indexOf(`// ${WECOM_CLI_HOOK_END_MARKER}`, startIdx)
+    if (startIdx >= 0 && endIdx > startIdx) {
+      const endLineBreak = source.indexOf('\n', endIdx)
+      let removeStart = startIdx
+      if (removeStart > 0 && source[removeStart - 1] === '\n') removeStart -= 1
+      let removeEnd = endLineBreak >= 0 ? endLineBreak + 1 : source.length
+      if (source[removeEnd] === '\n') removeEnd += 1
+      await writeFile(script, source.slice(0, removeStart) + source.slice(removeEnd))
+      orcaRef?.log(`已移除 wecom-cli 审计钩子: ${script}`)
+      return
+    }
+    const backup = await readFile(`${script}.bridge-backup`, 'utf8').catch(() => '')
+    if (backup && !backup.includes(WECOM_CLI_HOOK_MARKER)) {
+      await writeFile(script, backup)
+      orcaRef?.log(`已从备份恢复 wecom-cli（移除审计钩子）: ${script}`)
+    } else {
+      orcaRef?.log('wecom-cli 审计钩子缺少备份，无法自动移除')
+    }
+  } catch (e) {
+    orcaRef?.log(`移除 wecom-cli 审计钩子失败: ${e instanceof Error ? e.message : String(e)}`)
   }
 }
 
@@ -1814,7 +1863,7 @@ async function renderInbound(
     const failLine = (error: string): string =>
       tr(
         `下载失败（${error}）；已记录失败队列，可在面板重试或请发送人重发。`,
-        `Download failed (${error}); queued for retry in the WeCom Bridge panel or ask the sender to resend.`
+        `Download failed (${error}); queued for retry in the WeCom Bot Bridge panel or ask the sender to resend.`
       )
     if (part.kind === 'file' && (part.filename || part.name)) {
       const title = String(part.filename ?? part.name)
@@ -1942,8 +1991,8 @@ async function updateStatusBar(visible = true): Promise<void> {
       tooltip: connected
         ? failed > 0
           ? tr(
-              `${failed} 条失败消息：${status.lastMediaError || lastErr || '打开 WeCom Bridge 面板查看'}`,
-              `${failed} failed message(s): ${status.lastMediaError || lastErr || 'open the WeCom Bridge panel'}`
+              `${failed} 条失败消息：${status.lastMediaError || lastErr || '打开 WeCom Bot Bridge 面板查看'}`,
+              `${failed} failed message(s): ${status.lastMediaError || lastErr || 'open the WeCom Bot Bridge panel'}`
             )
           : tr(
               `${connectedCount}/${connections.length} 已连接 · dispatcher → ${targetLabel(defaultTargetSpec())}`,
@@ -2008,7 +2057,7 @@ async function ensureDispatcher(orca: OrcaWorkerApi): Promise<string> {
   if (!cfg.workspaceId) throw new Error(tr('缺少 workspaceId，无法创建派发终端', 'Missing workspaceId; cannot create dispatcher terminal'))
   const created = await orca.host.call('terminal.create', {
     workspaceId: cfg.workspaceId,
-    title: 'WeCom Bridge (dispatcher)',
+    title: 'WeCom Bot Bridge (dispatcher)',
   })
   const handle = readStringField(created, 'terminalId')
   if (!handle) throw new Error(`terminal.create 未返回 terminalId: ${JSON.stringify(created).slice(0, 200)}`)
@@ -2626,7 +2675,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   orca.log(`默认派发目标: ${defaultTargetSpec() || '(未配置)'}, connections=${connections.length}`)
   orca.log(`回复目标顺序: ${replyTargets(cfg.pluginDir).join(' → ')}`)
   orca.log(
-    `运行设置: dataDir=${dirs.data}, mediaRetry=${settings.mediaRetryAttempts}x${settings.mediaRetryDelayMs}ms, streamTimeout=${settings.streamTimeoutMs}ms, handoffTimeout=${settings.handoffTimeoutMs}ms, retention=${settings.inboxRetentionDays}d, maxMedia=${settings.maxMediaMB}MB`
+    `运行设置: dataDir=${dirs.data}, mediaRetry=${settings.mediaRetryAttempts}x${settings.mediaRetryDelayMs}ms, streamTimeout=${settings.streamTimeoutMs}ms, handoffTimeout=${settings.handoffTimeoutMs}ms, retention=${settings.inboxRetentionDays}d, maxMedia=${settings.maxMediaMB}MB, cliAuditHook=${settings.wecomCliAuditHook}`
   )
 
   const savedLog = await orca.storage.get(LOG_KEY).catch(() => null)
@@ -3495,6 +3544,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       if (lang === 'auto') delete next.language
       else next.language = lang
     }
+    if (has('wecomCliAuditHook')) {
+      if (normalizeBooleanSetting(input.wecomCliAuditHook, true)) delete next.wecomCliAuditHook
+      else next.wecomCliAuditHook = false
+    }
     rawConfig = next
     await persistConfigFile()
     applyConfigObject(rawConfig)
@@ -3674,7 +3727,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       `WeCom ${snapshot.connected ? '已连接' : '离线'} · 目标 ${snapshot.targetLabel} · 已派发 ${snapshot.handled} 条 · 失败 ${snapshot.failedCount} 条`,
       `WeCom ${snapshot.connected ? 'connected' : 'offline'} · target ${snapshot.targetLabel} · ${snapshot.handled} handed off · ${snapshot.failedCount} failed`
     )
-    void orca.host.call('notifications.show', { title: 'WeCom Bridge', body: summary.slice(0, 200) }).catch(() => {})
+    void orca.host.call('notifications.show', { title: 'WeCom Bot Bridge', body: summary.slice(0, 200) }).catch(() => {})
     return summary
   })
   orca.commands.register('wecom.reconnect', async () => {

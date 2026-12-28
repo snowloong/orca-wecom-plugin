@@ -1,9 +1,9 @@
 {
   "manifestVersion": 2,
   "id": "wecom-bridge",
-  "name": "WeCom Bridge",
-  "version": "0.17.10",
-  "description": "Bridges the WeCom (企业微信) AI Bot long connection to Orca: manage multiple bots with QR setup or manual secrets, configure targets/retry/timeouts/prompts, and hand text, images, files and voice messages to a Bot, worker or default agent with streaming replies, a message ledger with expandable message/reply details and failed retry.",
+  "name": "WeCom Bot Bridge",
+  "version": "0.17.11",
+  "description": "Connect WeCom (企业微信) AI Bots to Orca over the long connection: multi-bot QR or manual setup, per-chat routing, images/files/voice, streaming replies and a message ledger.",
   "engines": {
     "orca": ">=1.4.259"
   },
@@ -14,21 +14,21 @@
     "commands": [
       {
         "id": "wecom.status",
-        "title": "WeCom Bridge: Show Status"
+        "title": "WeCom Bot Bridge: Show Status"
       },
       {
         "id": "wecom.reconnect",
-        "title": "WeCom Bridge: Reconnect"
+        "title": "WeCom Bot Bridge: Reconnect"
       },
       {
         "id": "wecom.retryFailed",
-        "title": "WeCom Bridge: Retry Failed Messages"
+        "title": "WeCom Bot Bridge: Retry Failed Messages"
       }
     ],
     "panels": [
       {
         "id": "wecom-bridge",
-        "title": "WeCom Bridge",
+        "title": "WeCom Bot Bridge",
         "icon": "bot",
         "entry": "src/panel.html"
       }
@@ -39,7 +39,7 @@
         "text": "WeCom",
         "icon": "bot",
         "tone": "danger",
-        "tooltip": "WeCom Bridge connection status",
+        "tooltip": "WeCom Bot Bridge connection status",
         "command": "wecom.status"
       }
     ]
@@ -70,27 +70,27 @@
   "repository": "https://github.com/snowloong/orca-wecom-plugin",
   "cover": {
     "path": "images/cover.png",
-    "alt": "WeCom Bridge: conversation view, direct replies and multi-bot handoff for Orca"
+    "alt": "WeCom Bot Bridge: conversation view, direct replies and multi-bot handoff for Orca"
   },
   "screenshots": [
     {
       "path": "images/screenshot-panel.png",
-      "alt": "WeCom Bridge conversation view with bubbles, inline attachments, live progress and direct reply box",
+      "alt": "WeCom Bot Bridge conversation view with bubbles, inline attachments, live progress and direct reply box",
       "caption": "Conversation view: bubbles, inline images, Thinking progress and direct reply (sample data)"
     },
     {
       "path": "images/screenshot-chatlist.png",
-      "alt": "WeCom Bridge chat list with reply previews, sender names and WeCom bot info",
+      "alt": "WeCom Bot Bridge chat list with reply previews, sender names and WeCom bot info",
       "caption": "Chat list: reply previews, sender names, bot avatar/BotID and Clear failed action (sample data)"
     },
     {
       "path": "images/screenshot-targets.png",
-      "alt": "WeCom Bridge Bot connections with custom avatars, QR scan and manual setup",
+      "alt": "WeCom Bot Bridge Bot connections with custom avatars, QR scan and manual setup",
       "caption": "Bot connections: multiple bots, local avatars, QR scan or manual credentials (sample data)"
     },
     {
       "path": "images/screenshot-bots.png",
-      "alt": "WeCom Bridge Configuration tab with grouped settings and bilingual option",
+      "alt": "WeCom Bot Bridge Configuration tab with grouped settings and bilingual option",
       "caption": "Configuration: dispatch targets, retries, prompts and language (sample data)"
     }
   ]

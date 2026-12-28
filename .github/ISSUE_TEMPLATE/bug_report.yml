@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a problem with WeCom Bot Bridge for Orca
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for reporting! Please redact Bot IDs, Secrets, tokens and chat contents."
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      placeholder: "0.17.11 (Orca → Settings → Plugins)"
+    validations:
+      required: true
+  - type: input
+    id: orca-version
+    attributes:
+      label: Orca version
+      placeholder: "1.4.259+"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS / host
+      placeholder: "macOS 15 arm64, etc."
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Steps to reproduce, expected vs actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / diagnostics
+      description: Paste redacted plugin logs or `wecom.status` / `wecom.diagnostics` output.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I redacted Bot IDs, Secrets and message contents.
+          required: true
+        - label: I searched existing issues first.
