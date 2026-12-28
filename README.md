@@ -2,7 +2,7 @@
 
 English | [简体中文](./README.zh-CN.md)
 
-Version **0.17.11** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+Version **0.17.12** · Repository: <https://github.com/snowloong/orca-wecom-plugin> · Marketplace: <https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bot Bridge conversation view and reply](images/screenshot-panel.png)
 
@@ -22,7 +22,14 @@ A single bot works without hand-writing `config.json`: use the **Configuration**
 
 ---
 
-## Latest changes (v0.17.11)
+## Latest changes (v0.17.12)
+
+- **Hook switch in the panel**: Configuration now shows the `wecom-cli audit hook` toggle; saving applies it immediately (install, or restore from backup).
+- **First-run friendliness**: a missing `config.json` is treated as “use defaults” instead of a red `config error`.
+- **Windows path support**: PATH lookup uses the platform delimiter.
+- **Hardening**: hook removal is a pure, unit-tested function (`stripWecomCliHook`).
+
+### v0.17.11
 
 - **Renamed to WeCom Bot Bridge**: display name only — plugin id (`snowloong.wecom-bridge`), plugin key, config, data paths and existing installs are unchanged.
 - **Optional `wecom-cli` audit hook**: new `wecomCliAuditHook` config flag (default `true`). Set it to `false` to skip installing the audit hook into the local `wecom-cli` JS entry; an existing hook is restored from its backup.
@@ -248,7 +255,7 @@ All optional fields below can be added to the same `config.json`. Values are cla
 | `inboxRetentionDays` | `7` | `0`–`3650` | Delete entries in `inbox/` and `replies/` older than this on startup. `0` disables automatic cleanup. |
 | `maxMediaMB` | `200` | `1`–`2048` | Maximum decrypted media size per attachment. |
 | `language` | `auto` | `auto` \| `zh` \| `en` | Interface and generated-message language. `auto` follows Orca's UI locale reported by the panel; `zh` / `en` force Chinese or English. The panel re-renders immediately after saving; worker streaming cards, notifications, status bar, QR errors, handoff prompts and ledger notes use the same language. |
-| `wecomCliAuditHook` | `true` | `true` \| `false` | Install the small audit hook into the local `wecom-cli` JS entry (backup `wecom.js.bridge-backup`) so external `wecom-cli` sends show up in the ledger. Set to `false` to skip installing it; an existing hook is restored from backup. |
+| `wecomCliAuditHook` | `true` | `true` \| `false` | Install the small audit hook into the local `wecom-cli` JS entry (backup `wecom.js.bridge-backup`) so external `wecom-cli` sends show up in the ledger. Toggle it in the **Configuration** tab or set it to `false` in `config.json`; an existing hook is restored from backup. |
 | `handoffPrompt` | built-in prompt | string | Optional full replacement for the handoff body sent to the Orca target. Supports placeholders below. |
 | `replyPrompt` | `""` | string | Optional extra instructions appended to every handoff (after the built-in body or `handoffPrompt`) under “附加回复要求（来自插件配置 replyPrompt）”. |
 

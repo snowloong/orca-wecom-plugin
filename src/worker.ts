@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process'
 import { chmod, mkdir, open, readFile, readdir, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
-import { basename, join, resolve, sep } from 'node:path'
+import { basename, delimiter, join, resolve, sep } from 'node:path'
 import { WecomWsClient, generateReqId } from './wecom-client'
 import { qrToSvg } from './qrcode.mjs'
 import { QR_POLL_INTERVAL_MS, QR_TTL_MS, pollQrCode, requestQrCode } from './wecom-qr'
@@ -183,7 +183,7 @@ const SECRETS_FILE = join(BRIDGE_DIR, 'secrets.json')
 const LOCALE_KEY = 'locale.v1'
 const CHAT_NAMES_KEY = 'chatNames.v1'
 const BOT_NAMES_KEY = 'botNames.v1'
-export const PLUGIN_VERSION = '0.17.11'
+export const PLUGIN_VERSION = '0.17.12'
 
 export type UiLanguage = 'zh' | 'en'
 export type LanguageSetting = 'auto' | UiLanguage
@@ -286,7 +286,7 @@ const CHILD_PATH = [
   '/bin',
   '/usr/sbin',
   '/sbin',
-].join(':')
+].join(delimiter)
 
 const cfg = {
   target: '',
@@ -1184,7 +1184,7 @@ export function parseCliOutboundArgs(args: string[]): { chatId: string; content:
 }
 
 async function findWecomCliScript(): Promise<string> {
-  const dirs = [...CHILD_PATH.split(':'), ...(process.env.PATH || '').split(':')].filter(Boolean)
+  const dirs = [...CHILD_PATH.split(delimiter), ...(process.env.PATH || '').split(delimiter)].filter(Boolean)
   for (const dir of dirs) {
     const candidate = join(dir, 'wecom-cli')
     try {
@@ -1248,6 +1248,19 @@ async function ensureWecomCliHook(): Promise<void> {
   }
 }
 
+/** 按起止标记从 wecom-cli 入口源码里剥离审计钩子；无标记/旧版标记时原样返回 */
+export function stripWecomCliHook(source: string): string {
+  if (!source.includes(WECOM_CLI_HOOK_MARKER)) return source
+  const startIdx = source.indexOf(`// ${WECOM_CLI_HOOK_MARKER}`)
+  const endIdx = source.indexOf(`// ${WECOM_CLI_HOOK_END_MARKER}`, startIdx)
+  if (startIdx < 0 || endIdx <= startIdx) return source
+  const endLineBreak = source.indexOf('\n', endIdx)
+  let removeStart = startIdx
+  if (removeStart > 0 && source[removeStart - 1] === '\n') removeStart -= 1
+  const removeEnd = endLineBreak >= 0 ? endLineBreak + 1 : source.length
+  return source.slice(0, removeStart) + source.slice(removeEnd)
+}
+
 /** 移除 wecom-cli 审计钩子：优先按起止标记精确删除，旧版钩子回退到备份文件恢复 */
 async function removeWecomCliHook(): Promise<void> {
   try {
@@ -1255,15 +1268,9 @@ async function removeWecomCliHook(): Promise<void> {
     if (!script) return
     const source = await readFile(script, 'utf8')
     if (!source.includes(WECOM_CLI_HOOK_MARKER)) return
-    const startIdx = source.indexOf(`// ${WECOM_CLI_HOOK_MARKER}`)
-    const endIdx = source.indexOf(`// ${WECOM_CLI_HOOK_END_MARKER}`, startIdx)
-    if (startIdx >= 0 && endIdx > startIdx) {
-      const endLineBreak = source.indexOf('\n', endIdx)
-      let removeStart = startIdx
-      if (removeStart > 0 && source[removeStart - 1] === '\n') removeStart -= 1
-      let removeEnd = endLineBreak >= 0 ? endLineBreak + 1 : source.length
-      if (source[removeEnd] === '\n') removeEnd += 1
-      await writeFile(script, source.slice(0, removeStart) + source.slice(removeEnd))
+    const stripped = stripWecomCliHook(source)
+    if (stripped !== source) {
+      await writeFile(script, stripped)
       orcaRef?.log(`已移除 wecom-cli 审计钩子: ${script}`)
       return
     }
@@ -2640,8 +2647,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     worktreeConfigured = applyConfigObject(rawConfig)
     orca.log(`orcaRoutes=${cfg.routes.length}`)
   } catch (e) {
-    status.configError = clampLog(e, 200)
-    orca.log(`配置读取失败（使用默认配置）: ${status.configError}`)
+    const code = (e as { code?: string } | null)?.code
+    if (code === 'ENOENT') {
+      orca.log('未找到配置文件，使用默认配置（首次运行）')
+    } else {
+      status.configError = clampLog(e, 200)
+      orca.log(`配置读取失败（使用默认配置）: ${status.configError}`)
+    }
   }
 
   const savedLocale = await orca.storage.get(LOCALE_KEY).catch(() => null)
@@ -3551,6 +3563,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     rawConfig = next
     await persistConfigFile()
     applyConfigObject(rawConfig)
+    void ensureWecomCliHook()
     if (!cfg.workspaceId) {
       const ctx = await orca.host.call('workspace.readContext').catch(() => null)
       if (ctx?.workspaceId) cfg.workspaceId = ctx.workspaceId

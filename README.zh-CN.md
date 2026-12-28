@@ -2,7 +2,7 @@
 
 [English](./README.md) | 简体中文
 
-版本 **0.17.11** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
+版本 **0.17.12** · 仓库：<https://github.com/snowloong/orca-wecom-plugin> · 插件市场：<https://orca.dev/plugins/snowloong/orca-wecom-plugin>
 
 ![WeCom Bot Bridge 对话视图与直接回复](images/screenshot-panel.png)
 
@@ -22,7 +22,14 @@
 
 ---
 
-## 最新更新（v0.17.11）
+## 最新更新（v0.17.12）
+
+- **面板内钩子开关**：配置页新增「wecom-cli 审计钩子」复选框，保存后立即生效（安装，或从备份恢复）。
+- **首次运行更友好**：缺少 `config.json` 时按「使用默认配置」处理，不再显示红色「配置错误」。
+- **Windows 路径兼容**：PATH 查找改用平台分隔符。
+- **移除逻辑加固**：钩子剥离抽成纯函数并补单测（`stripWecomCliHook`）。
+
+### v0.17.11
 
 - **更名为 WeCom Bot Bridge**：仅改展示名——插件 id（`snowloong.wecom-bridge`）、插件 key、配置、数据路径与已安装用户均不受影响。
 - **可选的 `wecom-cli` 审计钩子**：新增 `wecomCliAuditHook` 配置项（默认 `true`）。设为 `false` 可跳过向本机 `wecom-cli` JS 入口安装钩子；已安装的钩子会从备份恢复。
@@ -248,7 +255,7 @@ export WECOM_BOT_SECRET="your-bot-secret"
 | `inboxRetentionDays` | `7` | `0`–`3650` | 启动时清理 `inbox/`、`replies/` 中超过该天数的条目；`0` 表示关闭自动清理。 |
 | `maxMediaMB` | `200` | `1`–`2048` | 单个媒体附件解密后的最大体积（MB）。 |
 | `language` | `auto` | `auto` \| `zh` \| `en` | 界面与生成消息的语言。`auto` 跟随面板读取到的 Orca 界面语言；`zh` / `en` 强制中文或英文。保存后界面立即切换；worker 的流式卡片、通知、状态栏、扫码错误、handoff 提示词和账本备注也使用同一语言。 |
-| `wecomCliAuditHook` | `true` | `true` \| `false` | 是否给本机 `wecom-cli` JS 入口安装审计钩子（备份为 `wecom.js.bridge-backup`），用于把外部 `wecom-cli` 发送记入账本。设为 `false` 跳过安装，已安装的钩子会从备份恢复。 |
+| `wecomCliAuditHook` | `true` | `true` \| `false` | 是否给本机 `wecom-cli` JS 入口安装审计钩子（备份为 `wecom.js.bridge-backup`），用于把外部 `wecom-cli` 发送记入账本。可在面板 **配置** 页勾选/取消，或在 `config.json` 中设为 `false`；已安装的钩子会从备份恢复。 |
 | `handoffPrompt` | 内置提示词 | 字符串 | 可选的完整 handoff 正文模板，替换发给 Orca 目标的默认提示词；支持下方占位符。 |
 | `replyPrompt` | `""` | 字符串 | 可选的附加回复要求，会追加到每次 handoff 末尾（默认正文或 `handoffPrompt` 之后），标题为“附加回复要求（来自插件配置 replyPrompt）”。 |
 

@@ -19,10 +19,31 @@ import {
   resolveDataDir,
   resolveReplyTarget,
   sanitizeFileName,
+  stripWecomCliHook,
   sniffExt,
   targetLabel,
   workspaceIdFromWorktree,
 } from './worker'
+
+test('strips the wecom-cli audit hook and restores the original source', () => {
+  const anchor = 'const require = createRequire(import.meta.url);'
+  const original = anchor + "\nconst x = 1\nconsole.log('hi')\n"
+  const hook = [
+    '',
+    '// wecom-bridge-audit-hook:v1',
+    'try {',
+    "  console.log('audit')",
+    '} catch (e) {}',
+    '// wecom-bridge-audit-hook-end:v1',
+    '',
+  ].join('\n')
+  const patched = original.replace(anchor, anchor + hook)
+  assert.notEqual(patched, original)
+  assert.equal(stripWecomCliHook(patched), original)
+  assert.equal(stripWecomCliHook(original), original)
+  const legacy = original.replace(anchor, anchor + '\n// wecom-bridge-audit-hook:v1\ntry {}\n')
+  assert.equal(stripWecomCliHook(legacy), legacy)
+})
 
 test('normalizes wecomCliAuditHook boolean settings', () => {
   assert.equal(normalizeBooleanSetting(undefined, true), true)

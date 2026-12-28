@@ -494,6 +494,17 @@
         </div>
       </div>
 
+      <div class="cfg-section">
+        <div class="cfg-section-body">
+          <div class="cfg-sec-head"><div>
+            <h3 data-i18n="secAuditTitle">wecom-cli integration</h3>
+            <p data-i18n="secAuditHint">Optionally add a small audit hook to your local wecom-cli so external wecom-cli sends appear in the message ledger.</p>
+          </div></div>
+          <label class="switch"><input id="cCliAuditHook" type="checkbox" checked> <span data-i18n="cfgCliAuditHookLabel">Install wecom-cli audit hook</span></label>
+          <p class="cfg-note" data-i18n="cfgCliAuditHookHint">When turned off, the hook is removed on save/start (restored from wecom.js.bridge-backup); wecom-cli itself keeps working unchanged.</p>
+        </div>
+      </div>
+
       <details class="cfg-section collapsible" id="secRetry">
         <summary>
           <span class="cfg-summary-copy">
@@ -639,6 +650,8 @@
       languageHint: '默认跟随 Orca 界面语言；流式卡片、通知和状态栏保持同一语言。',
       secBasicTitle: '派发与工作区', secBasicHint: '消息默认交给哪里，以及插件读取和保存数据的位置。',
       secLanguageTitle: '界面语言',
+      secAuditTitle: 'wecom-cli 集成', secAuditHint: '可选：向本机 wecom-cli 安装一个小审计钩子，让外部 wecom-cli 发送也记入消息账本。',
+      cfgCliAuditHookLabel: '安装 wecom-cli 审计钩子', cfgCliAuditHookHint: '关闭后会在保存/启动时移除钩子（从 wecom.js.bridge-backup 恢复）；wecom-cli 本身使用不受影响。',
       cfgTargetLabel: '默认派发目标', cfgWorktreeLabel: 'Orca 工作区', cfgPluginDirLabel: '回复目标覆盖', cfgPluginDirPh: '留空自动尝试插件 key', cfgDataDirLabel: '数据目录',
       sectionTarget: '目标与目录', sectionRouting: '路由与重试',
       secRetryTitle: '媒体、重试与超时', secRetryHint: '附件下载、流式卡片与派发命令的限制。',
@@ -712,6 +725,8 @@
       languageHint: "Follows Orca's UI language by default. Stream cards, notifications and the status bar use the same language.",
       secBasicTitle: 'Dispatch & workspace', secBasicHint: 'Where messages go by default, and where the bridge keeps its data.',
       secLanguageTitle: 'Interface language',
+      secAuditTitle: 'wecom-cli integration', secAuditHint: 'Optionally add a small audit hook to your local wecom-cli so external wecom-cli sends appear in the message ledger.',
+      cfgCliAuditHookLabel: 'Install wecom-cli audit hook', cfgCliAuditHookHint: 'When turned off, the hook is removed on save/start (restored from wecom.js.bridge-backup); wecom-cli itself keeps working unchanged.',
       cfgTargetLabel: 'Default dispatch target', cfgWorktreeLabel: 'Orca workspace', cfgPluginDirLabel: 'Reply target override', cfgPluginDirPh: 'Leave empty to auto-detect plugin key', cfgDataDirLabel: 'Data directory',
       sectionTarget: 'Targets & directories', sectionRouting: 'Retry & timeouts',
       secRetryTitle: 'Media, retries & timeouts', secRetryHint: 'Limits for attachment downloads, streaming cards and dispatch commands.',
@@ -2292,6 +2307,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('input[name="language"]'), function (radio) {
       radio.checked = radio.value === languageValue;
     });
+    $('cCliAuditHook').checked = cfg.wecomCliAuditHook !== false;
     $('configMeta').innerHTML = t('configMeta', { version: esc(cfg.version || ''), path: esc(cfg.configPath || '') });
     updateConfigSummaries();
     setConfigDirty(false);
@@ -2320,7 +2336,8 @@
       orcaRoutes: routes,
       handoffPrompt: $('cHandoffPrompt').value,
       replyPrompt: $('cReplyPrompt').value,
-      language: currentLanguageChoice()
+      language: currentLanguageChoice(),
+      wecomCliAuditHook: !!$('cCliAuditHook').checked
     };
     setConfigSaving(true);
     req('wecom.config.save', body).then(function (res) {
